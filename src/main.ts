@@ -342,6 +342,10 @@ function start(solveShot: typeof SolveShot) {
   size.observe(stage)
 
   loadPractice(0)
+  practiceMode.disabled = false
+  roomMode.disabled = false
+  scenario.disabled = false
+  resetButton.disabled = false
   const invite = new URLSearchParams(location.search).get('room')
   let savedRoom = false
   try { savedRoom = !!sessionStorage.getItem('tgs3d-seat') } catch { /* Optional persistence. */ }

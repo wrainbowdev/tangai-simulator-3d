@@ -3,15 +3,15 @@ export function mountUI(root: HTMLElement) {
     <header class="site-header">
       <div class="brand"><span class="brand-mark" aria-hidden="true">◉</span><h1>Tangai Simulator <span>3D</span></h1></div>
       <nav aria-label="游戏模式">
-        <button id="practice-mode" type="button" aria-pressed="true">练习桌</button>
-        <button id="room-mode" type="button" aria-pressed="false">私人房间</button>
+        <button id="practice-mode" type="button" aria-pressed="true" disabled>练习桌</button>
+        <button id="room-mode" type="button" aria-pressed="false" disabled>私人房间</button>
       </nav>
     </header>
     <div class="layout">
       <section id="stage" class="stage" tabindex="0" aria-label="球桌操作区">
         <div class="stage-head">
           <span id="view-label" class="view-label">观察视角</span>
-          <button id="aim" type="button" class="stage-button">进入瞄准 <kbd>F</kbd></button>
+          <button id="aim" type="button" class="stage-button" disabled>进入瞄准 <kbd>F</kbd></button>
         </div>
         <div class="stage-foot">
           <span><i class="player-dot green">●</i> 绿盖</span>
@@ -21,7 +21,7 @@ export function mountUI(root: HTMLElement) {
       <aside class="panel">
         <section id="practice-panel">
           <label for="scenario" class="section-label">练习场景</label>
-          <select id="scenario"></select>
+          <select id="scenario" disabled></select>
           <p id="scenario-detail" class="description"></p>
         </section>
         <section id="room-panel" hidden>
@@ -55,7 +55,7 @@ export function mountUI(root: HTMLElement) {
           <label id="fixed-control" class="fixed"><input id="fixed" type="checkbox"> 固定力度 <input id="fixed-value" type="range" aria-label="固定力度值" min="5" max="100" value="70" disabled></label>
           <button id="charge" class="primary" type="button" disabled>按住蓄力，松手击打 <kbd>Space</kbd></button>
           <div class="secondary">
-            <button id="reset" type="button">复位 <kbd>R</kbd></button>
+            <button id="reset" type="button" disabled>复位 <kbd>R</kbd></button>
             <button id="replay" type="button" disabled>回放 <kbd>V</kbd></button>
           </div>
         </section>
