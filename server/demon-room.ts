@@ -1,5 +1,5 @@
 import { randomBytes, randomInt } from 'node:crypto'
-import { WebSocket } from 'ws'
+import type { RoomSocket } from './room-socket'
 import { newDemon, placeDemonStart, placeDemonRevival, resolveDemonShot } from '../shared/3d/demon'
 import type { DemonSeat } from '../shared/3d/demon'
 import type { DemonReplayRecord, DemonRoomSnapshot, Four } from '../shared/3d/demon-protocol'
@@ -10,7 +10,7 @@ const seats = [0, 1, 2, 3] as const
 const graceMs = 60_000
 const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
 const four = <T>(value: T): Four<T> => [value, value, value, value]
-type Occupant = { token: string; socket?: WebSocket; expiry?: ReturnType<typeof setTimeout> }
+type Occupant = { token: string; socket?: RoomSocket; expiry?: ReturnType<typeof setTimeout> }
 type Room = {
   state: DemonRoomSnapshot
   occupants: Four<Occupant | null>
@@ -19,10 +19,10 @@ type Room = {
 }
 type DemonRoomMessage = RoomMessage<DemonRoomSnapshot, DemonReplayRecord, DemonSeat>
 
-function send(socket: WebSocket, message: DemonRoomMessage) {
-  if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
+function send(socket: RoomSocket, message: DemonRoomMessage) {
+  if (socket.readyState === 1) socket.send(JSON.stringify(message))
 }
-function issue(socket: WebSocket, code: string, message: string, state?: DemonRoomSnapshot) {
+function issue(socket: RoomSocket, code: string, message: string, state?: DemonRoomSnapshot) {
   send(socket, { type: 'error_3d', code, message, state, now: Date.now() })
 }
 function broadcast(room: Room, message: DemonRoomMessage) {
@@ -52,8 +52,8 @@ function validFour(input: unknown): input is Four<number> {
 
 export function demonRoomServer() {
   const rooms = new Map<string, Room>()
-  const membership = new Map<WebSocket, { room: Room; seat: DemonSeat }>()
-  function setSeat(room: Room, seat: DemonSeat, socket: WebSocket, occupant: Occupant) {
+  const membership = new Map<RoomSocket, { room: Room; seat: DemonSeat }>()
+  function setSeat(room: Room, seat: DemonSeat, socket: RoomSocket, occupant: Occupant) {
     if (occupant.expiry) clearTimeout(occupant.expiry)
     if (occupant.socket && occupant.socket !== socket) {
       membership.delete(occupant.socket)
@@ -70,7 +70,7 @@ export function demonRoomServer() {
     snapshot(room)
   }
 
-  function detach(socket: WebSocket, leave: boolean) {
+  function detach(socket: RoomSocket, leave: boolean) {
     const entry = membership.get(socket)
     if (!entry) return
     membership.delete(socket)
@@ -93,12 +93,12 @@ export function demonRoomServer() {
     if (leave) expire()
     else {
       occupant.expiry = setTimeout(expire, graceMs)
-      occupant.expiry.unref()
+      occupant.expiry.unref?.()
       snapshot(room)
     }
   }
 
-  function onMessage(socket: WebSocket, m: Record<string, unknown>) {
+  function onMessage(socket: RoomSocket, m: Record<string, unknown>) {
     const entry = membership.get(socket)
     if (m.type === 'create_3d' && !entry) {
       if (rooms.size >= 128) return issue(socket, 'capacity', '本机魔王房已满。')
@@ -246,7 +246,7 @@ export function demonRoomServer() {
     }
   }
 
-  return function bind(socket: WebSocket) {
+  return function bind(socket: RoomSocket) {
     socket.on('close', () => detach(socket, false))
     socket.on('message', data => {
       let input: Record<string, unknown>

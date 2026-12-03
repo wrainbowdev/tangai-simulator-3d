@@ -9,5 +9,5 @@
     "skipLibCheck": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["src", "shared", "server", "tests", "*.config.ts"]
+  "include": ["src", "shared", "server", "cloudflare/*.ts", "functions", "tests", "*.config.ts"]
 }

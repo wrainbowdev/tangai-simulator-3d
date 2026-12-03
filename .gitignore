@@ -3,3 +3,6 @@ dist/
 playwright-report/
 test-results/
 *.local
+
+.wrangler/
+cloudflare/.generated/

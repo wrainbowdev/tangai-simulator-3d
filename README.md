@@ -76,6 +76,22 @@ npm.cmd run build
 
 浏览器测试使用本机 Chrome，也可先设置 `$env:TGS_BROWSER = 'msedge'` 使用 Edge。Playwright 会启动缺失的本机服务。测试覆盖键盘、镜头、窄屏触控模拟、Rapier 物理、计分、两个隔离会话整局、出手幂等与断线，以及四人魔王房的角色顺序、摆位和权威回放。`test:local` 用 4183 端口验证生产构建和同源联机，不占用手动试玩窗口。
 
+## Cloudflare 部署
+
+游戏前端在 Pages 项目 `tgs3d`，同源 `/room-ws` 由 Pages Function 转给 `tgs3d-rooms` Worker，1v1 和魔王各使用一个 Durable Object。房间状态随服务进程保留，Worker 重新部署时正在进行的局可能中断；不存用户账号或长期对局历史。
+
+先用有权限的 Cloudflare 账号登录 Wrangler。项目和 Durable Object 迁移已创建，后续不必重复创建。
+
+```powershell
+npm.cmd ci
+npm.cmd run build
+node cloudflare/prepare-rapier.mjs
+npx.cmd wrangler@4.170.0 deploy --config wrangler.worker.toml
+npx.cmd wrangler@4.170.0 pages deploy dist --project-name tgs3d --branch main
+```
+
+Rapier 在 Workers 必须导入预编译的 Wasm 模块。准备脚本只生成忽略跟踪的 Cloudflare 构建文件，不修改依赖包；浏览器和本地 Node 继续用原版依赖。
+
 ## 开发位置
 
 - `src/3d`　桌面外观、相机、输入、练习布局、回放与房间客户端。
@@ -83,4 +99,4 @@ npm.cmd run build
 - `server/room.ts`　WebSocket 权威房间；`server/demon-room.ts` 处理四人规则，`server/local.ts` 提供单端口静态游戏和房间。
 - `TGS3D_UX_UI_Copy_Spec.md`　后续 UI 整合的体验规范。当前原型已采用低机位中轴留白、贴边状态、出手待确认与回放的状态区分、观察和瞄准触摸手势隔离。
 
-`@dimforge/rapier3d-compat` 在浏览器和 Node 共用同一 WASM 分发，WASM 内嵌在前端产物中。原型仍需实物手感校准、真实手机与微信实测和生产部署评估。
+`@dimforge/rapier3d-compat` 在浏览器和 Node 共用同一 WASM 分发，WASM 内嵌在前端产物中。原型仍需实物手感校准、真实手机与微信实测。

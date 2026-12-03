@@ -1,0 +1,17 @@
+name = "tgs3d-rooms"
+main = "cloudflare/worker.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+preview_urls = false
+
+[alias]
+"@dimforge/rapier3d-compat" = "./cloudflare/.generated/rapier.mjs"
+
+[[durable_objects.bindings]]
+name = "ROOM_HUB"
+class_name = "RoomHub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomHub"]
