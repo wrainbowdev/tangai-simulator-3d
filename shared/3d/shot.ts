@@ -96,23 +96,26 @@ export function validShot(input: unknown): input is Shot3D {
     Number.isFinite(power) && power >= SHOT.minPower && power <= 1
 }
 
-export type ShotEvent = {
+export type ShotEvent<Seat extends number = Player> = {
   time: number
   kind: 'caps' | 'wall' | 'box' | 'land' | 'out'
-  player: Player
+  player: Seat
   point: Vec3
 }
-export type ShotFrame = { time: number; table: TableState }
-export type ShotResult = {
+export type ShotFrame<T extends readonly Pose[] = TableState> = { time: number; table: T }
+type PerCap<T extends readonly Pose[], Value> = { [K in keyof T]: Value }
+export type ShotResult<T extends readonly Pose[] = TableState, Seat extends number = Player> = {
   shot: Shot3D
-  shooter: Player
+  shooter: Seat
   duration: number
-  frames: ShotFrame[]
-  events: ShotEvent[]
-  final: TableState
-  out: [boolean, boolean]
-  peak: [number, number]
+  frames: ShotFrame<T>[]
+  events: ShotEvent<Seat>[]
+  final: T
+  out: PerCap<T, boolean>
+  peak: PerCap<T, number>
   initialVelocity: Vec3
   spin: number
   settled: boolean
+  obstacleRemainedHollow?: boolean
+  obstacleClosedAt?: number
 }

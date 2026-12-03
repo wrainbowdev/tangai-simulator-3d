@@ -1,3 +1,5 @@
+import type { IncomingMessage, Server } from 'node:http'
+import { demonRoomServer } from './demon-room'
 import { randomBytes, randomInt } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
 import { initPhysics, solveShot } from '../shared/3d/physics'
@@ -97,13 +99,19 @@ function detach(socket: WebSocket, leave: boolean) {
   }
 }
 
-export async function startRooms(port = 5174) {
+type RoomOptions = { server?: Server; acceptOrigin?: (origin: string | undefined, host: string | undefined) => boolean }
+
+export async function startRooms({ server, acceptOrigin }: RoomOptions = {}) {
   await initPhysics()
   const ws = new WebSocketServer({
-    host: '127.0.0.1', port, path: '/room-ws', maxPayload: 8192,
+    ...(server ? { server } : { host: '127.0.0.1', port: 5174 }), path: '/room-ws', maxPayload: 8192,
+    verifyClient: acceptOrigin ? ({ req }: { req: IncomingMessage }) => acceptOrigin(req.headers.origin, req.headers.host) : undefined,
   })
-  ws.on('connection', socket => {
+  const bindDemon = demonRoomServer()
+  ws.on('connection', (socket, request) => {
     socket.on('error', () => socket.terminate())
+    const query = request.url?.split('?')[1] ?? ''
+    if (new URLSearchParams(query).get('mode') === 'demon') return bindDemon(socket)
     socket.on('close', () => detach(socket, false))
     socket.on('message', data => {
       let m: Record<string, unknown>
@@ -223,13 +231,4 @@ export async function startRooms(port = 5174) {
   ws.on('connection', socket => socket.on('pong', () => awaitPong.delete(socket)))
   ws.on('close', () => clearInterval(heartbeat))
   return ws
-}
-
-try {
-  const ws = await startRooms()
-  ws.on('listening', () => console.log('TGS 3D room server on ws://127.0.0.1:5174/room-ws'))
-  ws.on('error', error => { console.error(error); process.exitCode = 1 })
-} catch (error) {
-  console.error(error)
-  process.exitCode = 1
 }

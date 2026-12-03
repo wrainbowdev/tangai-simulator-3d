@@ -8,12 +8,15 @@
   },
   "scripts": {
     "dev": "vite",
-    "room": "tsx server/room.ts",
+    "room": "tsx server/room-dev.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "test:e2e": "playwright test",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "local": "npm run build && npm run serve --",
+    "serve": "tsx server/local.ts",
+    "test:local": "npm run build && playwright test --config playwright.local.config.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",

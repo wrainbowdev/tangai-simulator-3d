@@ -1,11 +1,11 @@
 import { Quaternion, Vector3 } from 'three'
-import type { Player, Rotation, ShotResult, TableState } from '../../shared/3d/shot'
+import type { Pose, Rotation, ShotResult } from '../../shared/3d/shot'
 
 function quaternion({ x, y, z, w }: Rotation) {
   return new Quaternion(x, y, z, w)
 }
 
-export function sampleReplay(result: ShotResult, seconds: number): TableState {
+export function sampleReplay<T extends readonly Pose[]>(result: ShotResult<T, number>, seconds: number): T {
   if (seconds >= result.duration) return result.final
   const frames = result.frames
   let low = 0
@@ -18,9 +18,9 @@ export function sampleReplay(result: ShotResult, seconds: number): TableState {
   const start = frames[low]
   const end = frames[high]
   const t = Math.max(0, (seconds - start.time) / (end.time - start.time))
-  const interpolate = (i: Player) => ({
+  const interpolate = (i: number) => ({
     position: new Vector3().copy(start.table[i].position).lerp(end.table[i].position, t),
     rotation: quaternion(start.table[i].rotation).slerp(quaternion(end.table[i].rotation), t),
   })
-  return [interpolate(0), interpolate(1)]
+  return start.table.map((_, i) => interpolate(i)) as unknown as T
 }

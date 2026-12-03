@@ -29,6 +29,8 @@ test('two independent sessions reconnect through authoritative shots and finish 
     browser.newContext({ reducedMotion: 'reduce' }),
   ])
   const [host, guest] = await Promise.all([green.newPage(), orange.newPage()])
+  // Private LAN HTTP still supports getRandomValues, but not randomUUID.
+  await guest.addInitScript(() => { Object.defineProperty(crypto, 'randomUUID', { value: undefined }) })
   try {
     let missBeforeAck = true
     let missBeforeReceipt = false

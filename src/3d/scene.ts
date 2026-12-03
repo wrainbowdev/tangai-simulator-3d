@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { BOX_RADIUS, CAP, TABLE, WALL, shotGeometry, walls } from '../../shared/3d/shot'
-import type { Player, ShotResult, TableState, Vec3 } from '../../shared/3d/shot'
+import type { Pose, ShotResult, Vec3 } from '../../shared/3d/shot'
 
 const tableSightPoints = [
   { x: 0, y: 0, z: 0 },
@@ -59,7 +59,7 @@ function studioFloor() {
   return map
 }
 
-function makeCap(color: number, stripe: boolean) {
+function makeCap(color: number, glyph: 'dot' | 'bars' | 'triangle' | 'diamond') {
   const group = new T.Group()
   const r = CAP.radius
   const h = CAP.height
@@ -93,7 +93,7 @@ function makeCap(color: number, stripe: boolean) {
   ring.rotation.x = -Math.PI / 2
   ring.position.y = h / 2 + 0.00015
   group.add(ring)
-  if (stripe) {
+  if (glyph === 'bars') {
     for (const x of [-0.004, 0.004]) {
       const bar = new T.Mesh(new T.PlaneGeometry(0.0032, 0.018), ink)
       bar.rotation.x = -Math.PI / 2
@@ -101,7 +101,8 @@ function makeCap(color: number, stripe: boolean) {
       group.add(bar)
     }
   } else {
-    const dot = new T.Mesh(new T.CircleGeometry(0.006, 26), ink)
+    const vertices = glyph === 'triangle' ? 3 : glyph === 'diamond' ? 4 : 26
+    const dot = new T.Mesh(new T.CircleGeometry(glyph === 'dot' ? 0.006 : 0.009, vertices, Math.PI / 2), ink)
     dot.rotation.x = -Math.PI / 2
     dot.position.y = ring.position.y
     group.add(dot)
@@ -112,8 +113,15 @@ function makeCap(color: number, stripe: boolean) {
 export class GameScene {
   readonly scene = new T.Scene()
   readonly renderer = new T.WebGLRenderer({ antialias: true, alpha: false })
-  private readonly caps = [makeCap(0x218b80, false), makeCap(0xc36d22, true)]
+  private readonly caps = [
+    makeCap(0x218b80, 'dot'), makeCap(0xc36d22, 'bars'),
+    makeCap(0x4156b4, 'triangle'), makeCap(0x9e4a94, 'diamond'),
+  ]
   private readonly box = new T.Group()
+  private readonly boxHollow = new T.Mesh(
+    new T.CylinderGeometry(BOX_RADIUS, BOX_RADIUS, 1, 64, 1, true),
+    new T.MeshBasicMaterial({ color: 0xf3f6f4, side: T.DoubleSide, transparent: true, opacity: 0.20, depthWrite: false }),
+  )
   private readonly boxBody: T.Mesh
   private readonly boxLid: T.Mesh
   private readonly guides = new T.Group()
@@ -200,7 +208,8 @@ export class GameScene {
       new T.MeshStandardMaterial({ color: 0xd7d6d1, roughness: 0.55 }))
     this.boxLid = new T.Mesh(new T.CylinderGeometry(BOX_RADIUS, BOX_RADIUS, 1, 64),
       new T.MeshPhysicalMaterial({ color: 0xf8f5ef, roughness: 0.43, clearcoat: 0.17 }))
-    this.box.add(this.boxBody, this.boxLid)
+    this.box.add(this.boxBody, this.boxLid, this.boxHollow)
+    this.boxHollow.visible = false
     this.box.castShadow = true
     this.boxBody.castShadow = this.boxLid.castShadow = true
     this.boxBody.receiveShadow = this.boxLid.receiveShadow = true
@@ -218,14 +227,22 @@ export class GameScene {
   }
 
   setBoxHeight(height: number) {
+    this.boxHollow.position.y = height / 2
+    this.boxHollow.scale.y = height
     this.boxBody.scale.y = height * 0.72
     this.boxBody.position.y = height * 0.36
     this.boxLid.scale.y = height * 0.24
     this.boxLid.position.y = height * 0.88
   }
 
-  showTable(table: TableState) {
+  setBoxHollow(hollow: boolean) {
+    this.boxBody.visible = this.boxLid.visible = !hollow
+    this.boxHollow.visible = hollow
+  }
+
+  showTable(table: readonly Pose[]) {
     this.caps.forEach((cap, i) => {
+      if (!table[i]) { cap.visible = false; return }
       cap.position.copy(table[i].position)
       cap.quaternion.copy(table[i].rotation)
       cap.visible = cap.position.y > -0.105
@@ -281,7 +298,7 @@ export class GameScene {
     return this.rails.map(rail => rail.material.opacity)
   }
 
-  showHistory(result?: ShotResult) {
+  showHistory(result?: ShotResult<readonly Pose[], number>) {
     for (const child of [...this.history.children]) {
       const mesh = child as T.Mesh<T.BufferGeometry, T.Material>
       mesh.geometry.dispose()
@@ -298,7 +315,7 @@ export class GameScene {
     }
     const hit = result.events.find(event => ['caps', 'box', 'wall'].includes(event.kind))
     if (hit) addRing(hit.point, 0.015, 0xfff4cc)
-    for (const i of [0, 1] as const satisfies readonly Player[]) {
+    for (let i = 0; i < result.final.length; i++) {
       if (!result.out[i]) addRing(result.final[i].position, CAP.radius + 0.004, i ? 0xb54b30 : 0x286257)
     }
   }

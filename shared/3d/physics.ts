@@ -1,8 +1,8 @@
 import RAPIER from '@dimforge/rapier3d-compat'
 import {
-  BOX_RADIUS, CAP, FIXED_HZ, SAMPLE_HZ, SHOT, TABLE, WALL, capBottomClearance, other, shotGeometry, walls,
+  BOX_RADIUS, CAP, FIXED_HZ, SAMPLE_HZ, SHOT, TABLE, WALL, capBottomClearance, shotGeometry, walls,
 } from './shot'
-import type { Board, Player, Shot3D, ShotEvent, ShotFrame, ShotResult, TableState, Vec3 } from './shot'
+import type { Board, Player, Pose, Shot3D, ShotEvent, ShotFrame, ShotResult, TableState, Vec3 } from './shot'
 
 let ready: Promise<void> | undefined
 export function initPhysics() {
@@ -10,7 +10,7 @@ export function initPhysics() {
 }
 
 const copyVector = ({ x, y, z }: Vec3): Vec3 => ({ x, y, z })
-const players = [0, 1] as const
+
 const horizontalImpulseAtFullPower = CAP.mass * 7.95
 const upwardImpulseAtFullPower = CAP.mass * 0.095
 const downwardImpulseAtFullPower = CAP.mass * 0.075
@@ -31,9 +31,31 @@ function isCloseMovingPair(a: RAPIER.RigidBody, b: RAPIER.RigidBody) {
   return Math.hypot(v.x - w.x, v.y - w.y, v.z - w.z) > 0.12
 }
 
-export function solveShot(
-  board: Board, table: TableState, shooter: Player, shot: Shot3D, hz = FIXED_HZ,
-): ShotResult {
+type ShotOptions = {
+  active?: readonly boolean[]
+  ghostSeat?: number
+  hollowForSeat?: number
+}
+
+// Rapier uses a 16-bit membership and a 16-bit filter. A revival cap can
+// ignore other caps without disabling either the table or the outer walls.
+const group = (member: number, mask: number) => (member << 16) | mask
+const worldGroup = 1
+const capGroup = 2
+const ghostGroup = 4
+const boxGroup = 8
+
+type CapSeat<T extends readonly Pose[]> = T extends TableState ? Player :
+  T extends [Pose, Pose, Pose, Pose] ? 0 | 1 | 2 | 3 : number
+
+export function solveShot<T extends readonly Pose[]>(
+  board: Pick<Board, 'boxHeight'> & { initial?: T }, table: T, shooter: CapSeat<T>, shot: Shot3D, hz = FIXED_HZ,
+  options?: ShotOptions,
+): ShotResult<T, CapSeat<T>> {
+  type Seat = CapSeat<T>
+  const players = table.map((_, i) => i)
+  let hollow = options?.hollowForSeat !== undefined
+  let obstacleClosedAt: number | undefined
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 })
   const queue = new RAPIER.EventQueue(true)
   world.timestep = 1 / hz
@@ -58,7 +80,10 @@ export function solveShot(
       .setTranslation(wall.x, WALL.height / 2, wall.z)
       .setFriction(0.27).setRestitution(0.28)).handle)
 
-    const caps = table.map(({ position, rotation }) => {
+    if (options?.ghostSeat !== undefined) {
+      obstacle.setCollisionGroups(group(boxGroup, capGroup | (hollow ? 0 : ghostGroup)))
+    }
+    const caps = table.map(({ position, rotation }, i) => {
       const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(position.x, position.y, position.z).setRotation(rotation)
         .setCcdEnabled(true).setLinearDamping(0.5).setAngularDamping(1.15))
@@ -66,6 +91,12 @@ export function solveShot(
         .cylinder(CAP.height / 2, CAP.radius)
         .setMass(CAP.mass).setFriction(0.23).setRestitution(0.10)
         .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS), body)
+      if (options?.ghostSeat !== undefined) {
+        collider.setCollisionGroups(i === options.ghostSeat
+          ? group(ghostGroup, worldGroup | boxGroup)
+          : group(capGroup, worldGroup | capGroup | boxGroup))
+      }
+      if (options?.active?.[i] === false) body.setEnabled(false)
       return { body, collider }
     })
 
@@ -79,19 +110,19 @@ export function solveShot(
       return point ?? copyVector(fallback)
     }
 
-    const measure = (): TableState => players.map(i => {
+    const measure = (): T => players.map(i => {
       const body = caps[i].body
       const rotation = body.rotation()
       return { position: copyVector(body.translation()), rotation: { ...copyVector(rotation), w: rotation.w } }
-    }) as TableState
+    }) as unknown as T
 
     const initial = measure()
-    const frames: ShotFrame[] = [{ time: 0, table: initial }]
-    const events: ShotEvent[] = []
-    const out: [boolean, boolean] = [false, false]
-    const peak: [number, number] = [initial[0].position.y, initial[1].position.y]
-    const airborne = [false, false]
-    const grounded = [false, false]
+    const frames: ShotFrame<T>[] = [{ time: 0, table: initial }]
+    const events: ShotEvent<Seat>[] = []
+    const out = players.map(i => options?.active?.[i] === false)
+    const peak = initial.map(pose => pose.position.y)
+    const airborne = players.map(() => false)
+    const grounded = players.map(() => false)
     const { point, fingerDirection } = shotGeometry(initial[shooter].position, shot)
     const planarImpulse = horizontalImpulseAtFullPower * shot.power
     // The cap receives only a small fraction of the finger's vertical component.
@@ -114,6 +145,14 @@ export function solveShot(
     for (; tick < hz * 5; ) {
       tick++
       world.step(queue)
+      if (hollow) {
+        const p = caps[options!.hollowForSeat!].body.translation()
+        if (Math.hypot(p.x, p.z) >= BOX_RADIUS + CAP.radius + 0.001) {
+          hollow = false
+          obstacleClosedAt = tick / hz
+          obstacle.setCollisionGroups(group(boxGroup, capGroup | ghostGroup))
+        }
+      }
       const time = tick / hz
       const eventCount = events.length
       queue.drainCollisionEvents((a, b, started) => {
@@ -126,8 +165,8 @@ export function solveShot(
         const first = caps.findIndex(cap => cap.collider.handle === a)
         const second = caps.findIndex(cap => cap.collider.handle === b)
         if (first !== -1 && second !== -1) {
-          const p = caps[shooter].body.translation()
-          const q = caps[other(shooter)].body.translation()
+          const p = caps[first].body.translation()
+          const q = caps[second].body.translation()
           events.push({ time, kind: 'caps', player: shooter,
             point: contactPoint(a, b, { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, z: (p.z + q.z) / 2 }) })
           return
@@ -136,7 +175,7 @@ export function solveShot(
         if (player === -1 || out[player]) return
         const fixed = first === -1 ? a : b
         const kind = fixed === obstacle.handle ? 'box' : wallHandles.includes(fixed) ? 'wall' : undefined
-        if (kind) events.push({ time, kind, player: player as Player,
+        if (kind) events.push({ time, kind, player: player as Seat,
           point: contactPoint(a, b, caps[player].body.translation()) })
       })
 
@@ -154,13 +193,13 @@ export function solveShot(
           const clearance = capBottomClearance(p, body.rotation())
           if (clearance >= 0.002) airborne[i] = true
           else if (airborne[i] && grounded[i] && clearance <= 0.0005) {
-            events.push({ time, kind: 'land', player: i, point: copyVector(p) })
+            events.push({ time, kind: 'land', player: i as Seat, point: copyVector(p) })
             airborne[i] = false
           }
         }
         if (wentOut(p, v.y)) {
           out[i] = true
-          events.push({ time, kind: 'out', player: i, point: copyVector(p) })
+          events.push({ time, kind: 'out', player: i as Seat, point: copyVector(p) })
           body.setEnabled(false)
         } else {
           // A settled cap can also rest atop the obstacle.
@@ -170,7 +209,7 @@ export function solveShot(
       // Keep the normal 30 Hz stream, with extra samples for each impact and
       // close, fast passes where interpolating distant frames can overlap.
       const tracedEvent = events.length !== eventCount
-      const closePass = !out[0] && !out[1] && isCloseMovingPair(caps[0].body, caps[1].body)
+      const closePass = players.some(i => !out[i] && players.some(j => j > i && !out[j] && isCloseMovingPair(caps[i].body, caps[j].body)))
       if (tick % sampleEvery === 0 || tracedEvent || recordNext || closePass) {
         frames.push({ time, table: measure() })
       }
@@ -184,7 +223,9 @@ export function solveShot(
     const final = measure()
     const duration = tick / hz
     if (frames.at(-1)?.time !== duration) frames.push({ time: duration, table: final })
-    return { shot: { ...shot }, shooter, duration, frames, events, final, out, peak, initialVelocity, spin, settled }
+    return { shot: { ...shot }, shooter, duration, frames, events, final, initialVelocity, spin, settled,
+      out: out as ShotResult<T, Seat>['out'], peak: peak as ShotResult<T, Seat>['peak'],
+      ...(options?.hollowForSeat !== undefined ? { obstacleRemainedHollow: hollow, obstacleClosedAt } : {}), }
   } finally {
     queue.free()
     world.free()

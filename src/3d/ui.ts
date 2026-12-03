@@ -34,6 +34,63 @@ export function mountUI(root: HTMLElement) {
             <button id="leave-room" type="button">离开房间</button>
           </div>
         </section>
+        <section id="boss-panel" aria-label="魔王设置" hidden>
+          <div id="boss-local-actions" class="boss-local-actions">
+            <strong>4 人热座</strong><button id="boss-reset" type="button">新一局</button>
+          </div>
+          <div class="boss-mode-switch">
+            <button id="boss-pass-play" type="button" aria-pressed="true">同屏</button>
+            <button id="boss-online-play" type="button" aria-pressed="false">四人联机</button>
+          </div>
+          <div id="boss-room-panel" hidden>
+            <div id="boss-lobby">
+              <button id="boss-create" class="primary" type="button">创建魔王房</button>
+              <form id="boss-join" class="join">
+                <label for="boss-room-code" class="visually-hidden">魔王房间号</label>
+                <input id="boss-room-code" placeholder="房间号" maxlength="6" required autocomplete="off" autocapitalize="characters">
+                <button type="submit">加入</button>
+              </form>
+            </div>
+            <div id="boss-room-game" hidden>
+              <div class="room-title"><strong>房间 <span id="boss-active-room"></span></strong>
+                <button id="boss-copy" type="button">复制邀请</button></div>
+              <div id="boss-seats" aria-label="房间席位"></div>
+              <div id="boss-seat-options" hidden>
+                <label for="boss-demon-seat" class="section-label">指定魔王</label>
+                <select id="boss-demon-seat">
+                  <option value="0">席位 1</option><option value="1">席位 2</option>
+                  <option value="2">席位 3</option><option value="3">席位 4</option>
+                </select>
+                <button id="boss-random-demon" type="button">随机魔王</button>
+              </div>
+              <div id="boss-order" hidden>
+                <div class="section-label">勇士行动顺位</div>
+                <div id="boss-order-list"></div>
+              </div>
+              <button id="boss-ready" class="primary" type="button">准备</button>
+              <button id="boss-leave" type="button">离开房间</button>
+            </div>
+          </div>
+          <div id="boss-setup" hidden>
+            <label for="boss-formation" class="section-label">开局阵形</label>
+            <select id="boss-formation">
+              <option value="line">横排</option><option value="triangle">三角</option>
+              <option value="diamond">菱形</option><option value="box">方阵</option>
+            </select>
+            <p class="description">也可在开放桌沿拖动棋子；四枚须相邻连成一组。</p>
+            <button id="boss-confirm" class="primary" type="button">确认摆棋</button>
+          </div>
+          <div id="boss-revive" hidden>
+            <p class="description">点桌面选魔王复活点，或用默认位置。</p>
+            <button id="boss-revive-default" type="button">使用默认落点</button>
+          </div>
+          <details id="boss-rules">
+            <summary>模式规则</summary>
+            <p>魔王 2 命，对抗 3 位勇士；初始每轮 2 弹，复活后 1 弹。</p>
+            <p>第 1 大回合全员禁杀，出界要重弹。勇士在出局后第 2 个大回合从圆柱复活。</p>
+            <p>魔王 2 命耗尽，勇士胜；3 位勇士同时出局，魔王胜。</p>
+          </details>
+        </section>
         <section aria-label="手指弹击控制" class="shot-controls">
           <div class="section-label" aria-hidden="true">手指弹击</div>
           <div class="adjustments">
@@ -56,10 +113,16 @@ export function mountUI(root: HTMLElement) {
         </div>
       </aside>
     </div>
+    <section id="boss-turn" class="boss-turn" aria-label="魔王对局" hidden>
+      <strong id="boss-round"></strong><span id="boss-role"></span>
+      <div id="boss-lives" class="boss-lives"></div>
+      <div id="boss-you" hidden></div>
+    </section>
     <header class="site-header">
       <div class="brand"><span class="brand-mark" aria-hidden="true">◉</span><div><h1>Tangai Simulator <span>3D</span></h1><span class="brand-tag">TABLETOP FLICK</span></div></div>
       <nav aria-label="游戏模式">
         <button id="practice-mode" type="button" aria-pressed="true" disabled>练习桌</button>
+        <button id="boss-mode" type="button" aria-pressed="false" disabled>魔王模式</button>
         <button id="room-mode" type="button" aria-pressed="false" disabled>私人房间</button>
         <button id="fullscreen" type="button" aria-label="进入全屏" title="进入全屏" hidden>⛶</button>
       </nav>

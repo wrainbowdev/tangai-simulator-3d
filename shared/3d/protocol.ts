@@ -31,9 +31,11 @@ export type ReplayRecord = {
   startsAt: number
 }
 
-export type ServerMessage =
-  | { type: 'seat_3d'; code: string; token: string; seat: Player }
-  | { type: 'snapshot_3d'; state: RoomSnapshot; now: number; replay?: ReplayRecord }
-  | { type: 'shot_result_3d'; state: RoomSnapshot; now: number; replay: ReplayRecord }
+export type RoomMessage<State, Replay, Seat> =
+  | { type: 'seat_3d'; code: string; token: string; seat: Seat }
+  | { type: 'snapshot_3d'; state: State; now: number; replay?: Replay }
+  | { type: 'shot_result_3d'; state: State; now: number; replay: Replay }
   | { type: 'shot_ack_3d'; shotId: string; version: number }
-  | { type: 'error_3d'; code: string; message: string; state?: RoomSnapshot; now: number }
+  | { type: 'error_3d'; code: string; message: string; state?: State; now: number }
+
+export type ServerMessage = RoomMessage<RoomSnapshot, ReplayRecord, Player>

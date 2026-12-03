@@ -28,6 +28,7 @@ export class TableCamera {
   private switchedAt = -Infinity
   mode: Mode = 'observe'
   top = false
+  placement = false
 
   constructor(element: HTMLElement) {
     this.orbit.position.copy(corner)
@@ -73,7 +74,7 @@ export class TableCamera {
   }
 
   update(now: number, cap: Vec3, yaw: number) {
-    this.controls.enabled = this.mode === 'replay' || (this.mode === 'observe' && !this.top)
+    this.controls.enabled = this.mode === 'replay' || (this.mode === 'observe' && !this.top && !this.placement)
     const d = this.desired
     const narrow = this.view.aspect < 1.0
     d.fov = this.mode === 'replay' ? this.replayFov : narrow ? 58 : 50
@@ -82,8 +83,8 @@ export class TableCamera {
       const eye = aimPosition(cap, yaw, this.view.aspect)
       d.position.set(eye.x, eye.y, eye.z)
       d.lookAt(cap.x + heading.x * 0.105, cap.y + 0.008, cap.z + heading.z * 0.105)
-    } else if (this.top) {
-      d.position.set(0, narrow ? 1.32 : 0.92, 0.0001)
+    } else if (this.mode === 'observe' && (this.top || this.placement)) {
+      d.position.set(0, this.placement ? Math.max(0.92, 0.83 / (2 * Math.tan(d.fov * Math.PI / 360) * this.view.aspect) + 0.1) : narrow ? 1.32 : 0.92, 0.0001)
       d.lookAt(0, 0, 0)
     } else {
       d.position.copy(this.orbit.position).multiplyScalar(narrow && !this.orbitAtViewPosition ? 1.24 : 1)

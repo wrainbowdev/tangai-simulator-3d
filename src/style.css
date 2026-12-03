@@ -143,3 +143,53 @@ footer { bottom: var(--bottom); left: var(--left); margin: 0; color: #e1e8e1; te
 @media (max-width: 365px) {
   #fullscreen { display: none; }
 }
+
+#boss-panel { left: var(--left); top: calc(var(--top) + 52px); width: min(230px, 42vw); }
+.boss-local-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+#boss-setup, #boss-revive { margin-top: 8px; }
+#boss-confirm { margin-top: 6px; }
+#boss-rules { margin-top: 6px; font-size: 11px; color: var(--muted); }
+#boss-rules summary { cursor: pointer; }
+#boss-rules p { margin: 4px 0; line-height: 1.45; }
+.boss-turn {
+  position: absolute; top: var(--top); left: 50%; transform: translateX(-50%); z-index: 2;
+  padding: 5px 9px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface);
+  pointer-events: none; font-size: 11px; text-align: center; white-space: nowrap;
+}
+#boss-role { margin-left: 6px; color: var(--muted); }
+.boss-lives { display: flex; gap: 7px; justify-content: center; margin-top: 3px; }
+.boss-lives .down { opacity: .55; }
+.boss-lives > span:nth-child(1) { color: var(--green); }
+.boss-lives > span:nth-child(2) { color: var(--orange); }
+.boss-lives > span:nth-child(3) { color: #9fbbff; }
+.boss-lives > span:nth-child(4) { color: #f5a5ea; }
+#app:has(#boss-panel:not([hidden])) .stage-foot { display: none; }
+@media (max-width: 625px) {
+  #boss-panel { top: calc(var(--top) + 92px); width: min(218px, 48vw); }
+  .boss-turn { top: calc(var(--top) + 43px); left: var(--left); transform: none; }
+  .boss-lives { gap: 5px; font-size: 10px; }
+  #app:has(#boss-panel:not([hidden])) .activity-feed { top: auto; bottom: calc(var(--bottom) + 152px); }
+  #app:has(#boss-panel:not([hidden])) .secondary { margin-left: 0; }
+}
+@media (max-width: 485px) {
+  #app:has(#boss-panel:not([hidden])) .brand h1 { display: none; }
+  #app:has(#boss-panel:not([hidden])) nav { gap: 3px; }
+}
+
+.boss-mode-switch { display: flex; gap: 5px; margin: 6px 0; }
+.boss-mode-switch button[aria-pressed="true"] { color: #d3fff4; background: #153e34; border-color: #5a9e8c; }
+#boss-seats { color: var(--muted); font-size: 11px; line-height: 1.4; margin: 4px 0; }
+#boss-seat-options .section-label { margin-top: 7px; }
+#boss-ready, #boss-leave, #boss-random-demon { margin-top: 4px; }
+#boss-panel:has(#boss-room-panel:not([hidden])) { max-height: calc(100dvh - 178px); overflow-y: auto; }
+
+#boss-you { color: var(--muted); font-size: 10px; margin-top: 3px; }
+#boss-order { margin-top: 7px; }
+#boss-order-list { display: grid; gap: 3px; }
+#boss-order-list > div { display: grid; grid-template-columns: 1fr 26px 26px; gap: 3px; align-items: center; font-size: 11px; }
+#boss-order-list button { min-height: 25px; padding: 0; }
+@media (max-width: 485px) {
+  .brand h1 { display: none; }
+  #boss-panel { top: calc(var(--top) + 106px); }
+  #boss-panel:has(#boss-room-panel:not([hidden])) { max-height: calc(100dvh - 300px); }
+}
