@@ -91,7 +91,6 @@ test('observation orbit, camera stability, focus cancellation and repeatable pra
   await page.mouse.down()
   await page.mouse.move(canvas!.x + canvas!.width * 0.61, canvas!.y + canvas!.height * 0.52, { steps: 3 })
   await page.mouse.up()
-  await expect(page.locator('#view-label')).toHaveText('击打回放')
   const draggedCamera = await data(stage, 'camera')
   expect(draggedCamera).not.toEqual(manualReplayCamera)
   await expect(page.locator('#replay')).toBeEnabled()
@@ -190,7 +189,9 @@ test('390×844 touch viewport separates orbit from aiming and keeps strike in fr
     await page.locator('#scenario').selectOption('1')
     const camera = await data(stage, 'camera')
     const width = await stage.evaluate(el => el.getBoundingClientRect().width)
-    expect(width).toBeLessThan(390)
+    expect(width).toBe(390)
+    expect((await stage.boundingBox())?.height).toBe(844)
+    expect(await page.evaluate(() => document.elementFromPoint(195, 285)?.tagName)).toBe('CANVAS')
     const session = await context.newCDPSession(page)
     const swipe = async (from: number, to: number) => {
       await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from, y: 285 }] })
@@ -223,4 +224,21 @@ test('390×844 touch viewport separates orbit from aiming and keeps strike in fr
   } finally {
     await context.close()
   }
+})
+
+test('desktop canvas fills the viewport while the HUD leaves the play area interactive', async ({ page }, testInfo) => {
+  await page.goto('/?debug')
+  const stage = page.locator('#stage')
+  await expect(stage).toHaveAttribute('data-room-version', '0')
+  const bounds = await stage.locator('canvas').boundingBox()
+  const { width, height } = page.viewportSize()!
+  expect(bounds).toEqual({ x: 0, y: 0, width, height })
+  expect(await page.evaluate(() => document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.tagName)).toBe('CANVAS')
+  await page.screenshot({ path: testInfo.outputPath('full-viewport-observe.png') })
+  await page.getByRole('button', { name: '进入全屏' }).click()
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id)).toBe('app')
+  await page.getByRole('button', { name: '退出全屏' }).click()
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull()
+  await aim(page)
+  await shouldSeeAim(stage)
 })

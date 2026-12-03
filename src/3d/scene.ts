@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { BOX_RADIUS, CAP, TABLE, WALL, shotGeometry, walls } from '../../shared/3d/shot'
 import type { Player, ShotResult, TableState, Vec3 } from '../../shared/3d/shot'
 
@@ -12,7 +13,11 @@ function woodGrain() {
   canvas.width = 1024
   canvas.height = 768
   const c = canvas.getContext('2d')!
-  c.fillStyle = '#cc9b65'
+  const stain = c.createLinearGradient(0, 0, 0, canvas.height)
+  stain.addColorStop(0, '#b48660')
+  stain.addColorStop(0.47, '#c89a70')
+  stain.addColorStop(1, '#b08057')
+  c.fillStyle = stain
   c.fillRect(0, 0, canvas.width, canvas.height)
   let seed = 118
   const random = () => {
@@ -37,6 +42,23 @@ function woodGrain() {
   return map
 }
 
+function studioFloor() {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 256
+  const c = canvas.getContext('2d')!
+  const lightPool = c.createRadialGradient(122, 117, 8, 128, 128, 125)
+  lightPool.addColorStop(0, '#566573')
+  lightPool.addColorStop(0.32, '#3d4856')
+  lightPool.addColorStop(1, '#171e29')
+  c.fillStyle = lightPool
+  c.fillRect(0, 0, 256, 256)
+  const map = new T.CanvasTexture(canvas)
+  map.colorSpace = T.SRGBColorSpace
+  map.repeat.set(3, 3)
+  map.offset.set(-1, -1)
+  return map
+}
+
 function makeCap(color: number, stripe: boolean) {
   const group = new T.Group()
   const r = CAP.radius
@@ -46,7 +68,9 @@ function makeCap(color: number, stripe: boolean) {
     [r, h / 2 - 0.003], [r, -h / 2 + 0.0015], [r - 0.0015, -h / 2],
     [r - 0.004, -h / 2], [r - 0.004, h / 2 - 0.004], [0, h / 2 - 0.004],
   ].map(([x, y]) => new T.Vector2(x, y))
-  const plastic = new T.MeshStandardMaterial({ color, roughness: 0.36, side: T.DoubleSide })
+  const plastic = new T.MeshPhysicalMaterial({
+    color, roughness: 0.42, clearcoat: 0.28, clearcoatRoughness: 0.33, side: T.DoubleSide,
+  })
   const cap = new T.Mesh(new T.LatheGeometry(profile, 64), plastic)
   cap.castShadow = true
   cap.receiveShadow = true
@@ -88,12 +112,12 @@ function makeCap(color: number, stripe: boolean) {
 export class GameScene {
   readonly scene = new T.Scene()
   readonly renderer = new T.WebGLRenderer({ antialias: true, alpha: false })
-  private readonly caps = [makeCap(0x2f7265, false), makeCap(0xbf542d, true)]
+  private readonly caps = [makeCap(0x218b80, false), makeCap(0xc36d22, true)]
   private readonly box = new T.Group()
   private readonly boxBody: T.Mesh
   private readonly boxLid: T.Mesh
   private readonly guides = new T.Group()
-  private readonly rails: T.Mesh<T.BoxGeometry, T.MeshStandardMaterial>[] = []
+  private readonly rails: T.Mesh<RoundedBoxGeometry, T.MeshStandardMaterial>[] = []
   private readonly railBounds: T.Box3[] = []
   private readonly sight = new T.Ray()
   private readonly sightHit = new T.Vector3()
@@ -110,30 +134,48 @@ export class GameScene {
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.8))
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = T.PCFShadowMap
+    renderer.toneMapping = T.NeutralToneMapping
+    renderer.toneMappingExposure = 1.03
     renderer.domElement.setAttribute('aria-label', '3D 弹盖球桌')
     host.prepend(renderer.domElement)
-    scene.background = new T.Color(0xf0e8d9)
-    scene.add(new T.HemisphereLight(0xfff6e6, 0x8d7561, 2.08))
-    const key = new T.DirectionalLight(0xfff3dc, 2.25)
-    key.position.set(-0.60, 1.25, 0.55)
+    // A high, warm key establishes contact; a cooler, non-shadowed fill keeps the
+    // playable faces legible even when a tall board obscures the key.
+    const backdrop = new T.Color(0x1f2936)
+    scene.background = backdrop
+    scene.fog = new T.Fog(backdrop, 1.25, 3.7)
+    scene.add(new T.HemisphereLight(0xe9f3ff, 0x9b7a64, 1.38))
+    const key = new T.DirectionalLight(0xffe6c5, 2.65)
+    key.position.set(-0.43, 1.47, 0.86)
     key.castShadow = true
     key.shadow.mapSize.set(1024, 1024)
-    key.shadow.camera.left = key.shadow.camera.bottom = -0.65
-    key.shadow.camera.right = key.shadow.camera.top = 0.65
-    key.shadow.normalBias = 0.0013
-    scene.add(key)
+    key.shadow.camera.left = key.shadow.camera.bottom = -0.68
+    key.shadow.camera.right = key.shadow.camera.top = 0.68
+    key.shadow.camera.near = 0.75
+    key.shadow.camera.far = 2.55
+    key.shadow.radius = 3.2
+    key.shadow.bias = -0.00012
+    key.shadow.normalBias = 0.00055
+    key.shadow.intensity = 0.76
+    const fill = new T.DirectionalLight(0xc7e2ff, 0.66)
+    fill.position.set(0.82, 0.72, 0.42)
+    const rim = new T.DirectionalLight(0xffdfbd, 0.38)
+    rim.position.set(0.26, 0.92, -0.85)
+    scene.add(key, fill, rim)
 
-    const wood = new T.MeshStandardMaterial({ map: woodGrain(), roughness: 0.57 })
-    const trim = new T.MeshStandardMaterial({ color: 0x95623b, roughness: 0.72 })
-    const rail = new T.MeshStandardMaterial({ color: 0x9d6b43, roughness: 0.71 })
-    const table = new T.Mesh(new T.BoxGeometry(TABLE.width, TABLE.thickness, TABLE.depth),
+    const grain = woodGrain()
+    const wood = new T.MeshPhysicalMaterial({
+      map: grain, roughness: 0.49, clearcoat: 0.24, clearcoatRoughness: 0.42,
+    })
+    const trim = new T.MeshStandardMaterial({ color: 0x775238, roughness: 0.65 })
+    const rail = new T.MeshStandardMaterial({ color: 0x9c8d83, map: grain, roughness: 0.7 })
+    const table = new T.Mesh(new RoundedBoxGeometry(TABLE.width, TABLE.thickness, TABLE.depth, 2, 0.0018),
       [trim, trim, wood, trim, trim, trim])
     table.position.y = -TABLE.thickness / 2
     table.receiveShadow = true
     table.castShadow = true
     scene.add(table)
     for (const w of walls) {
-      const mesh = new T.Mesh(new T.BoxGeometry(w.width, WALL.height, w.depth), rail.clone())
+      const mesh = new T.Mesh(new RoundedBoxGeometry(w.width, WALL.height, w.depth, 2, 0.002), rail.clone())
       mesh.position.set(w.x, WALL.height / 2, w.z)
       mesh.castShadow = true
       mesh.receiveShadow = true
@@ -141,8 +183,8 @@ export class GameScene {
       this.rails.push(mesh)
       this.railBounds.push(new T.Box3().setFromObject(mesh))
     }
-    const ground = new T.Mesh(new T.PlaneGeometry(20, 20),
-      new T.MeshStandardMaterial({ color: 0xe4d7c3, roughness: 1 }))
+    const ground = new T.Mesh(new T.PlaneGeometry(15, 15),
+      new T.MeshStandardMaterial({ map: studioFloor(), roughness: 1 }))
     ground.rotation.x = -Math.PI / 2
     ground.position.y = -0.19
     ground.receiveShadow = true
@@ -155,9 +197,9 @@ export class GameScene {
     }
 
     this.boxBody = new T.Mesh(new T.CylinderGeometry(BOX_RADIUS, BOX_RADIUS, 1, 64),
-      new T.MeshStandardMaterial({ color: 0xe4e0d4, roughness: 0.56 }))
+      new T.MeshStandardMaterial({ color: 0xd7d6d1, roughness: 0.55 }))
     this.boxLid = new T.Mesh(new T.CylinderGeometry(BOX_RADIUS, BOX_RADIUS, 1, 64),
-      new T.MeshStandardMaterial({ color: 0xfffcf3, roughness: 0.42 }))
+      new T.MeshPhysicalMaterial({ color: 0xf8f5ef, roughness: 0.43, clearcoat: 0.17 }))
     this.box.add(this.boxBody, this.boxLid)
     this.box.castShadow = true
     this.boxBody.castShadow = this.boxLid.castShadow = true

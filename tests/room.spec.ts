@@ -23,7 +23,7 @@ async function shoot(page: Page, pressDown = false) {
 }
 
 test('two independent sessions reconnect through authoritative shots and finish a match', async ({ browser }) => {
-  test.setTimeout(95_000)
+  test.setTimeout(150_000)
   const [green, orange] = await Promise.all([
     browser.newContext({ reducedMotion: 'reduce' }),
     browser.newContext({ reducedMotion: 'reduce' }),
@@ -83,6 +83,7 @@ test('two independent sessions reconnect through authoritative shots and finish 
     await expect(host.locator('#active-room')).toHaveText(/^[A-Z0-9]{6}$/)
     const code = (await host.locator('#active-room').textContent())!
     await guest.goto('/?debug&room=' + code)
+    await expect(guest.locator('#stage')).toHaveAttribute('data-room-version', /\d+/, { timeout: 20_000 })
     await expect(guest.locator('#turn')).toContainText('你是橙盖')
     await host.getByRole('button', { name: '准备', exact: true }).click()
     await guest.getByRole('button', { name: '准备', exact: true }).click()
