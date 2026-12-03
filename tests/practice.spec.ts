@@ -127,6 +127,32 @@ test('a sustained Space hold crosses the peak, descends, rises again and release
   expect((await data(stage, 'shot')).power).toBeCloseTo(chargePower(elapsed), 6)
 })
 
+test('the fixed-power control distinguishes near-full power from a true full-power rebound', async ({ page }) => {
+  await page.goto('/?debug')
+  const stage = page.locator('#stage')
+  await expect(stage).toHaveAttribute('data-room-version', '0')
+  await page.locator('#fixed').check()
+  const range = page.locator('#fixed-value')
+  await range.evaluate((element: HTMLInputElement) => {
+    element.step = 'any'
+    element.value = '99.9'
+    element.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await expect(page.locator('#power-value')).toHaveText('99%')
+  await range.press('End')
+  await expect(page.locator('#power-value')).toHaveText('100%')
+  await page.locator('#aim').click()
+  await expect(page.locator('#charge')).toBeEnabled()
+  await page.keyboard.press('Space')
+  await expect(stage).not.toHaveAttribute('data-shot', '')
+  expect(await data(stage, 'shot')).toEqual({ yaw: 0, pitch: 0, offset: 0, power: 1 })
+  const events = await data(stage, 'events')
+  expect(events.slice(0, 3).map((event: { kind: string }) => event.kind)).toEqual(['caps', 'wall', 'caps'])
+  await expect(page.locator('#replay')).toBeEnabled()
+  const table = await data(stage, 'table')
+  expect(table[0].position.z - table[1].position.z).toBeGreaterThan(0.06)
+})
+
 test('tall rails fade during rear orbit and close aim without raising the camera', async ({ page }, testInfo) => {
   await page.goto('/?debug')
   const stage = page.locator('#stage')

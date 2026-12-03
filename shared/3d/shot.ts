@@ -11,7 +11,7 @@ export const WALL = { length: 0.4, height: 0.4, thickness: 0.018 }
 export const BOX_RADIUS = 0.06
 export const CAP = { radius: 0.032, height: 0.015, mass: 0.0045, bevel: 0.0015 }
 export const SHOT = { chargeMs: 1450, minPower: 0.05, maxPitch: Math.PI / 15, maxOffset: 0.65 }
-export const FIXED_HZ = 120
+export const FIXED_HZ = 720
 export const SAMPLE_HZ = 30
 
 export const walls = [
@@ -39,6 +39,13 @@ export const matchBoard: Board = {
   initial: [pose(0.17, 0.17), pose(-0.17, -0.17)],
 }
 
+// Vertical support of the solid cylinder at the pose used by Rapier.
+export function capBottomClearance(position: Vec3, rotation: Rotation) {
+  const axisY = Math.min(1, Math.abs(1 - 2 * (rotation.x ** 2 + rotation.z ** 2)))
+  const extent = CAP.height / 2 * axisY + CAP.radius * Math.sqrt(1 - axisY ** 2)
+  return position.y - extent
+}
+
 export function yawToward(from: Vec3, to: Vec3): number {
   return Math.atan2(to.x - from.x, from.z - to.z)
 }
@@ -50,7 +57,7 @@ export function forward(yaw: number): Vec3 {
 export function chargePower(elapsedMs: number) {
   const cycle = Math.max(0, elapsedMs) / SHOT.chargeMs % 2
   const sweep = 1 - Math.abs(cycle - 1)
-  return SHOT.minPower + (1 - SHOT.minPower) * sweep ** 2
+  return SHOT.minPower + (1 - SHOT.minPower) * sweep ** 4
 }
 
 export function shotGeometry(center: Vec3, shot: Shot3D) {

@@ -393,8 +393,9 @@ function start(solveShot: typeof SolveShot) {
     const { yaw, pitch, offset } = input.aim
     const angle = Math.round(pitch / Math.PI * 1800)
     const signedAngle = (angle > 0 ? '+' : '') + (angle / 10).toFixed(1) + '°'
+    const shownPower = strength === 1 ? 100 : Math.min(99, Math.round(strength * 100))
     const values = [Math.round(yaw / Math.PI * 180) + '°', signedAngle,
-      Math.round(offset * 100) + '%', Math.round(strength * 100) + '%']
+      Math.round(offset * 100) + '%', shownPower + '%']
     outputs.forEach((output, i) => {
       if (output.textContent !== values[i]) output.textContent = values[i]
     })

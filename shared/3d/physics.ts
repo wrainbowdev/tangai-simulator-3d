@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat'
 import {
-  BOX_RADIUS, CAP, FIXED_HZ, SAMPLE_HZ, SHOT, TABLE, WALL, other, shotGeometry, walls,
+  BOX_RADIUS, CAP, FIXED_HZ, SAMPLE_HZ, SHOT, TABLE, WALL, capBottomClearance, other, shotGeometry, walls,
 } from './shot'
 import type { Board, Player, Shot3D, ShotEvent, ShotFrame, ShotResult, TableState, Vec3 } from './shot'
 
@@ -11,7 +11,7 @@ export function initPhysics() {
 
 const copyVector = ({ x, y, z }: Vec3): Vec3 => ({ x, y, z })
 const players = [0, 1] as const
-const horizontalImpulseAtFullPower = CAP.mass * 5.30
+const horizontalImpulseAtFullPower = CAP.mass * 7.95
 const upwardImpulseAtFullPower = CAP.mass * 0.095
 const downwardImpulseAtFullPower = CAP.mass * 0.075
 const hasClearedSurface = (p: Vec3) =>
@@ -22,14 +22,27 @@ export function wentOut(position: Vec3, verticalSpeed: number) {
   return verticalSpeed < 0 && position.y < -TABLE.thickness - CAP.radius && hasClearedSurface(position)
 }
 
+function isCloseMovingPair(a: RAPIER.RigidBody, b: RAPIER.RigidBody) {
+  const p = a.translation()
+  const q = b.translation()
+  if (Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) > CAP.radius * 3) return false
+  const v = a.linvel()
+  const w = b.linvel()
+  return Math.hypot(v.x - w.x, v.y - w.y, v.z - w.z) > 0.12
+}
+
 export function solveShot(
   board: Board, table: TableState, shooter: Player, shot: Shot3D, hz = FIXED_HZ,
 ): ShotResult {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 })
   const queue = new RAPIER.EventQueue(true)
   world.timestep = 1 / hz
-  world.lengthUnit = 0.1
-  world.numSolverIterations = 8
+  world.lengthUnit = CAP.radius
+  world.numSolverIterations = 12
+  // The new full-speed cap moves about 11 mm per step. Predict the last 6 mm
+  // of approach and use a stiffer contact to limit overlap during a rebound.
+  world.integrationParameters.normalizedPredictionDistance = 0.006 / world.lengthUnit
+  world.integrationParameters.contact_natural_frequency = 220
   world.maxCcdSubsteps = 4
 
   try {
@@ -50,7 +63,7 @@ export function solveShot(
         .setTranslation(position.x, position.y, position.z).setRotation(rotation)
         .setCcdEnabled(true).setLinearDamping(0.5).setAngularDamping(1.15))
       const collider = world.createCollider(RAPIER.ColliderDesc
-        .roundCylinder(CAP.height / 2 - CAP.bevel, CAP.radius - CAP.bevel, CAP.bevel)
+        .cylinder(CAP.height / 2, CAP.radius)
         .setMass(CAP.mass).setFriction(0.23).setRestitution(0.10)
         .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS), body)
       return { body, collider }
@@ -96,11 +109,13 @@ export function solveShot(
     let stillTicks = 0
     let tick = 0
     let settled = false
-    const sampleEvery = Math.round(hz / SAMPLE_HZ)
+    const sampleEvery = Math.max(1, Math.round(hz / SAMPLE_HZ))
+    let recordNext = false
     for (; tick < hz * 5; ) {
       tick++
       world.step(queue)
       const time = tick / hz
+      const eventCount = events.length
       queue.drainCollisionEvents((a, b, started) => {
         if (a === base.handle || b === base.handle) {
           const index = caps.findIndex(cap => cap.collider.handle === (a === base.handle ? b : a))
@@ -133,11 +148,15 @@ export function solveShot(
         const v = body.linvel()
         const w = body.angvel()
         peak[i] = Math.max(peak[i], p.y)
-        if (grounded[i] && airborne[i]) {
-          events.push({ time, kind: 'land', player: i, point: copyVector(p) })
-          airborne[i] = false
-        } else if (!grounded[i] && p.y > initial[i].position.y + 0.004) {
-          airborne[i] = true
+        // Speculative contact can persist while the cap is slightly off the
+        // table. A tilted rim also raises the center before it clears the wood.
+        if (airborne[i] || p.y > CAP.height / 2 + 0.001) {
+          const clearance = capBottomClearance(p, body.rotation())
+          if (clearance >= 0.002) airborne[i] = true
+          else if (airborne[i] && grounded[i] && clearance <= 0.0005) {
+            events.push({ time, kind: 'land', player: i, point: copyVector(p) })
+            airborne[i] = false
+          }
         }
         if (wentOut(p, v.y)) {
           out[i] = true
@@ -148,7 +167,14 @@ export function solveShot(
           still &&= Math.hypot(v.x, v.y, v.z) < 0.018 && Math.hypot(w.x, w.y, w.z) < 1.0
         }
       }
-      if (tick % sampleEvery === 0) frames.push({ time, table: measure() })
+      // Keep the normal 30 Hz stream, with extra samples for each impact and
+      // close, fast passes where interpolating distant frames can overlap.
+      const tracedEvent = events.length !== eventCount
+      const closePass = !out[0] && !out[1] && isCloseMovingPair(caps[0].body, caps[1].body)
+      if (tick % sampleEvery === 0 || tracedEvent || recordNext || closePass) {
+        frames.push({ time, table: measure() })
+      }
+      recordNext = tracedEvent
       stillTicks = still ? stillTicks + 1 : 0
       if (stillTicks >= Math.ceil(hz * 0.2)) {
         settled = true
