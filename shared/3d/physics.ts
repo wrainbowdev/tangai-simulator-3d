@@ -1,0 +1,156 @@
+import RAPIER from '@dimforge/rapier3d-compat'
+import {
+  BOX_RADIUS, CAP, FIXED_HZ, SAMPLE_HZ, TABLE, WALL, other, shotGeometry, walls,
+} from './shot'
+import type { Board, Player, Shot3D, ShotEvent, ShotFrame, ShotResult, TableState, Vec3 } from './shot'
+
+let ready: Promise<void> | undefined
+export function initPhysics() {
+  return ready ??= RAPIER.init()
+}
+
+const copyVector = ({ x, y, z }: Vec3): Vec3 => ({ x, y, z })
+const players = [0, 1] as const
+const impulseAtFullPower = CAP.mass * 2.65
+const hasClearedSurface = (p: Vec3) =>
+  Math.abs(p.x) > TABLE.width / 2 + CAP.radius || Math.abs(p.z) > TABLE.depth / 2 + CAP.radius
+
+// Once a descending cap is fully below the table slab, it cannot land on top again.
+export function wentOut(position: Vec3, verticalSpeed: number) {
+  return verticalSpeed < 0 && position.y < -TABLE.thickness - CAP.radius && hasClearedSurface(position)
+}
+
+export function solveShot(
+  board: Board, table: TableState, shooter: Player, shot: Shot3D, hz = FIXED_HZ,
+): ShotResult {
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 })
+  const queue = new RAPIER.EventQueue(true)
+  world.timestep = 1 / hz
+  world.lengthUnit = 0.1
+  world.numSolverIterations = 8
+  world.maxCcdSubsteps = 4
+
+  try {
+    const base = world.createCollider(RAPIER.ColliderDesc
+      .cuboid(TABLE.width / 2, TABLE.thickness / 2, TABLE.depth / 2)
+      .setTranslation(0, -TABLE.thickness / 2, 0).setFriction(0.27))
+    const obstacle = world.createCollider(RAPIER.ColliderDesc
+      .cylinder(board.boxHeight / 2, BOX_RADIUS).setTranslation(0, board.boxHeight / 2, 0)
+      .setFriction(0.23).setRestitution(0.22))
+    const wallHandles = walls.map(wall => world.createCollider(RAPIER.ColliderDesc
+      .cuboid(wall.width / 2, WALL.height / 2, wall.depth / 2)
+      .setTranslation(wall.x, WALL.height / 2, wall.z)
+      .setFriction(0.27).setRestitution(0.28)).handle)
+
+    const caps = table.map(({ position, rotation }) => {
+      const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(position.x, position.y, position.z).setRotation(rotation)
+        .setCcdEnabled(true).setLinearDamping(0.5).setAngularDamping(1.15))
+      const collider = world.createCollider(RAPIER.ColliderDesc
+        .roundCylinder(CAP.height / 2 - CAP.bevel, CAP.radius - CAP.bevel, CAP.bevel)
+        .setMass(CAP.mass).setFriction(0.23).setRestitution(0.10)
+        .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS), body)
+      return { body, collider }
+    })
+
+    const contactPoint = (a: number, b: number, fallback: Vec3): Vec3 => {
+      let point: Vec3 | undefined
+      world.contactPair(world.getCollider(a), world.getCollider(b), manifold => {
+        if (point || manifold.numSolverContacts() === 0) return
+        const contact = manifold.solverContactPoint(0)
+        if (contact) point = copyVector(contact)
+      })
+      return point ?? copyVector(fallback)
+    }
+
+    const measure = (): TableState => players.map(i => {
+      const body = caps[i].body
+      const rotation = body.rotation()
+      return { position: copyVector(body.translation()), rotation: { ...copyVector(rotation), w: rotation.w } }
+    }) as TableState
+
+    const initial = measure()
+    const frames: ShotFrame[] = [{ time: 0, table: initial }]
+    const events: ShotEvent[] = []
+    const out: [boolean, boolean] = [false, false]
+    const peak: [number, number] = [initial[0].position.y, initial[1].position.y]
+    const airborne = [false, false]
+    const grounded = [false, false]
+    const { point, direction } = shotGeometry(initial[shooter].position, shot)
+    const impulse = impulseAtFullPower * shot.power
+    caps[shooter].body.applyImpulseAtPoint({
+      x: direction.x * impulse, y: direction.y * impulse, z: direction.z * impulse,
+    }, point, true)
+    const spin = caps[shooter].body.angvel().y
+
+    let stillTicks = 0
+    let tick = 0
+    let settled = false
+    const sampleEvery = Math.round(hz / SAMPLE_HZ)
+    for (; tick < hz * 5; ) {
+      tick++
+      world.step(queue)
+      const time = tick / hz
+      queue.drainCollisionEvents((a, b, started) => {
+        if (a === base.handle || b === base.handle) {
+          const index = caps.findIndex(cap => cap.collider.handle === (a === base.handle ? b : a))
+          if (index !== -1) grounded[index] = started
+          return
+        }
+        if (!started) return
+        const first = caps.findIndex(cap => cap.collider.handle === a)
+        const second = caps.findIndex(cap => cap.collider.handle === b)
+        if (first !== -1 && second !== -1) {
+          const p = caps[shooter].body.translation()
+          const q = caps[other(shooter)].body.translation()
+          events.push({ time, kind: 'caps', player: shooter,
+            point: contactPoint(a, b, { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, z: (p.z + q.z) / 2 }) })
+          return
+        }
+        const player = Math.max(first, second)
+        if (player === -1 || out[player]) return
+        const fixed = first === -1 ? a : b
+        const kind = fixed === obstacle.handle ? 'box' : wallHandles.includes(fixed) ? 'wall' : undefined
+        if (kind) events.push({ time, kind, player: player as Player,
+          point: contactPoint(a, b, caps[player].body.translation()) })
+      })
+
+      let still = true
+      for (const i of players) {
+        if (out[i]) continue
+        const body = caps[i].body
+        const p = body.translation()
+        const v = body.linvel()
+        const w = body.angvel()
+        peak[i] = Math.max(peak[i], p.y)
+        if (grounded[i] && airborne[i]) {
+          events.push({ time, kind: 'land', player: i, point: copyVector(p) })
+          airborne[i] = false
+        } else if (!grounded[i] && p.y > initial[i].position.y + 0.004) {
+          airborne[i] = true
+        }
+        if (wentOut(p, v.y)) {
+          out[i] = true
+          events.push({ time, kind: 'out', player: i, point: copyVector(p) })
+          body.setEnabled(false)
+        } else {
+          // A settled cap can also rest atop the obstacle.
+          still &&= Math.hypot(v.x, v.y, v.z) < 0.018 && Math.hypot(w.x, w.y, w.z) < 1.0
+        }
+      }
+      if (tick % sampleEvery === 0) frames.push({ time, table: measure() })
+      stillTicks = still ? stillTicks + 1 : 0
+      if (stillTicks >= Math.ceil(hz * 0.2)) {
+        settled = true
+        break
+      }
+    }
+    const final = measure()
+    const duration = tick / hz
+    if (frames.at(-1)?.time !== duration) frames.push({ time: duration, table: final })
+    return { shot: { ...shot }, shooter, duration, frames, events, final, out, peak, spin, settled }
+  } finally {
+    queue.free()
+    world.free()
+  }
+}

@@ -1,0 +1,96 @@
+export type Player = 0 | 1
+export type Vec3 = { x: number; y: number; z: number }
+export type Rotation = Vec3 & { w: number }
+export type Pose = { position: Vec3; rotation: Rotation }
+export type TableState = [Pose, Pose]
+export type Shot3D = { yaw: number; pitch: number; offset: number; power: number }
+export type Board = { boxHeight: number; initial: TableState }
+
+export const TABLE = { width: 0.8, depth: 0.6, thickness: 0.026 }
+export const WALL = { length: 0.4, height: 0.085, thickness: 0.018 }
+export const BOX_RADIUS = 0.06
+export const CAP = { radius: 0.032, height: 0.015, mass: 0.0045, bevel: 0.0015 }
+export const SHOT = { chargeMs: 1450, minPower: 0.05, maxPitch: Math.PI / 9, maxOffset: 0.65 }
+export const FIXED_HZ = 120
+export const SAMPLE_HZ = 30
+
+export const walls = [
+  { x: 0, z: -TABLE.depth / 2 - WALL.thickness / 2,
+    width: TABLE.width + 2 * WALL.thickness, depth: WALL.thickness },
+  ...[-1, 1].map(side => ({
+    x: side * (TABLE.width / 2 + WALL.thickness / 2),
+    z: (WALL.length - TABLE.depth) / 2, width: WALL.thickness, depth: WALL.length,
+  })),
+]
+
+export function other(player: Player): Player {
+  return player === 0 ? 1 : 0
+}
+
+export function pose(x: number, z: number): Pose {
+  return {
+    position: { x, y: CAP.height / 2 + 0.0002, z },
+    rotation: { x: 0, y: 0, z: 0, w: 1 },
+  }
+}
+
+export const matchBoard: Board = {
+  boxHeight: 0.048,
+  initial: [pose(0.17, 0.17), pose(-0.17, -0.17)],
+}
+
+export function yawToward(from: Vec3, to: Vec3): number {
+  return Math.atan2(to.x - from.x, from.z - to.z)
+}
+
+export function forward(yaw: number): Vec3 {
+  return { x: Math.sin(yaw), y: 0, z: -Math.cos(yaw) }
+}
+
+export function shotGeometry(center: Vec3, shot: Shot3D) {
+  const heading = forward(shot.yaw)
+  const right = { x: -heading.z, z: heading.x }
+  const lateral = shot.offset * CAP.radius
+  const rear = Math.sqrt(CAP.radius ** 2 - lateral ** 2)
+  return {
+    point: {
+      x: center.x - rear * heading.x + lateral * right.x,
+      y: center.y,
+      z: center.z - rear * heading.z + lateral * right.z,
+    },
+    direction: {
+      x: heading.x * Math.cos(shot.pitch),
+      y: Math.sin(shot.pitch),
+      z: heading.z * Math.cos(shot.pitch),
+    },
+  }
+}
+
+export function validShot(input: unknown): input is Shot3D {
+  if (!input || typeof input !== 'object') return false
+  const { yaw, pitch, offset, power } = input as Shot3D
+  return Number.isFinite(yaw) && Math.abs(yaw) <= Math.PI &&
+    Number.isFinite(pitch) && pitch >= 0 && pitch <= SHOT.maxPitch &&
+    Number.isFinite(offset) && Math.abs(offset) <= SHOT.maxOffset &&
+    Number.isFinite(power) && power >= SHOT.minPower && power <= 1
+}
+
+export type ShotEvent = {
+  time: number
+  kind: 'caps' | 'wall' | 'box' | 'land' | 'out'
+  player: Player
+  point: Vec3
+}
+export type ShotFrame = { time: number; table: TableState }
+export type ShotResult = {
+  shot: Shot3D
+  shooter: Player
+  duration: number
+  frames: ShotFrame[]
+  events: ShotEvent[]
+  final: TableState
+  out: [boolean, boolean]
+  peak: [number, number]
+  spin: number
+  settled: boolean
+}

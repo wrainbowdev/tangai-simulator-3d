@@ -1,0 +1,67 @@
+export function mountUI(root: HTMLElement) {
+  root.innerHTML = `
+    <header class="site-header">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">◉</span><h1>Tangai Simulator <span>3D</span></h1></div>
+      <nav aria-label="游戏模式">
+        <button id="practice-mode" type="button" aria-pressed="true">练习桌</button>
+        <button id="room-mode" type="button" aria-pressed="false">私人房间</button>
+      </nav>
+    </header>
+    <div class="layout">
+      <section id="stage" class="stage" tabindex="0" aria-label="球桌操作区">
+        <div class="stage-head">
+          <span id="view-label" class="view-label">观察视角</span>
+          <button id="aim" type="button" class="stage-button">进入瞄准 <kbd>F</kbd></button>
+        </div>
+        <div class="stage-foot">
+          <span><i class="player-dot green">●</i> 绿盖</span>
+          <span><i class="player-dot orange">Ⅱ</i> 橙盖</span>
+        </div>
+      </section>
+      <aside class="panel">
+        <section id="practice-panel">
+          <label for="scenario" class="section-label">练习场景</label>
+          <select id="scenario"></select>
+          <p id="scenario-detail" class="description"></p>
+        </section>
+        <section id="room-panel" hidden>
+          <div id="lobby">
+            <h2>1v1 私人房间</h2>
+            <button id="create-room" class="primary" type="button">创建房间</button>
+            <form id="join-room" class="join">
+              <label for="room-code" class="visually-hidden">房间号</label>
+              <input id="room-code" placeholder="房间号" maxlength="6" required autocomplete="off" autocapitalize="characters">
+              <button type="submit">加入</button>
+            </form>
+          </div>
+          <div id="room-game" hidden>
+            <div class="room-title"><h2>房间 <span id="active-room"></span></h2>
+              <button id="copy-invite" type="button">复制邀请</button></div>
+            <div id="score" class="score"><span id="score-green">0</span><span>比</span><span id="score-orange">0</span></div>
+            <p id="turn" class="description"></p>
+            <button id="ready" class="primary" type="button">准备</button>
+            <button id="leave-room" type="button">离开房间</button>
+          </div>
+        </section>
+        <section aria-label="击打控制" class="shot-controls">
+          <div class="section-label">击打</div>
+          <div class="adjustments">
+            <div><span>朝向</span><output id="yaw">0°</output><button data-adjust="yawLeft" aria-label="向左转">A</button><button data-adjust="yawRight" aria-label="向右转">D</button></div>
+            <div><span>俯仰</span><output id="pitch">0°</output><button data-adjust="pitchDown" aria-label="降低俯仰">S</button><button data-adjust="pitchUp" aria-label="提高俯仰">W</button></div>
+            <div><span>偏心</span><output id="offset">0%</output><button data-adjust="offsetLeft" aria-label="向左移击打点">Q</button><button data-adjust="offsetRight" aria-label="向右移击打点">E</button></div>
+          </div>
+          <div class="power-label"><span>力度</span><output id="power-value">0%</output></div>
+          <progress id="power" max="1" value="0" aria-label="蓄力"></progress>
+          <label id="fixed-control" class="fixed"><input id="fixed" type="checkbox"> 固定力度 <input id="fixed-value" type="range" aria-label="固定力度值" min="5" max="100" value="70" disabled></label>
+          <button id="charge" class="primary" type="button" disabled>按住蓄力，松手击打 <kbd>Space</kbd></button>
+          <div class="secondary">
+            <button id="reset" type="button">复位 <kbd>R</kbd></button>
+            <button id="replay" type="button" disabled>回放 <kbd>V</kbd></button>
+          </div>
+        </section>
+        <p id="status" class="status" role="status">正在加载物理引擎…</p>
+        <p id="report" class="report"></p>
+      </aside>
+    </div>
+    <footer>观察时拖拽旋转，滚轮缩放。球桌聚焦时按住 Tab 俯视，Shift 可细调。</footer>`
+}

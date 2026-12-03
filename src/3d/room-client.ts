@@ -1,0 +1,180 @@
+import type { ClientMessage, ReplayRecord, RoomSnapshot, ServerMessage } from '../../shared/3d/protocol'
+import type { Player, Shot3D } from '../../shared/3d/shot'
+
+type Ticket = { code: string; token: string; seat: Player }
+const ticketKey = 'tgs3d-seat'
+type Callbacks = {
+  sync: (state: RoomSnapshot, replay: ReplayRecord | undefined, elapsedMs: number) => void
+  change: (message?: string) => void
+}
+
+export class RoomClient {
+  ticket: Ticket | undefined
+  state: RoomSnapshot | undefined
+  pending: { id: string; turnId: number } | undefined
+  connected = false
+  nextAt = 0
+  private socket: WebSocket | undefined
+  private timer: number | undefined
+  private retry = 0
+  private active = false
+  private resumed = false
+  private ackTimer: number | undefined
+  private waiting: ClientMessage | undefined
+
+  constructor(private readonly callbacks: Callbacks) {}
+
+  open(invite?: string) {
+    this.active = true
+    try {
+      const saved = sessionStorage.getItem(ticketKey)
+      const ticket = saved ? JSON.parse(saved) as Ticket : undefined
+      if (ticket && (!invite || ticket.code === invite)) this.ticket = ticket
+    } catch { /* The current page can still play in memory. */ }
+    if (this.ticket) this.connect()
+    else if (invite) this.join(invite)
+    this.callbacks.change()
+  }
+
+  create() { this.enter({ type: 'create_3d' }) }
+  join(code: string) { this.enter({ type: 'join_3d', code: code.trim().toUpperCase() }) }
+
+  leave() {
+    this.active = false
+    this.send({ type: 'leave_3d' })
+    window.clearTimeout(this.timer)
+    const socket = this.socket
+    this.socket = undefined
+    if (socket && socket.readyState < WebSocket.CLOSING) socket.close()
+    this.clear()
+  }
+
+  ready() { this.send({ type: 'ready_3d' }) }
+
+  aim(active: boolean) {
+    if (this.state) this.send({ type: 'aim_3d', turnId: this.state.match.turnId, active })
+  }
+
+  shoot(shot: Shot3D) {
+    if (!this.state || this.pending || !this.connected) return
+    const turnId = this.state.match.turnId
+    const id = crypto.randomUUID()
+    if (this.send({ type: 'shoot_3d', turnId, shotId: id, shot })) {
+      this.pending = { id, turnId }
+      this.ackTimer = window.setTimeout(() => {
+        if (this.pending?.id === id) this.socket?.close(4000, 'Shot acknowledgement timeout')
+      }, 3000)
+      this.callbacks.change('已出手，等待确认。')
+    }
+  }
+
+  private enter(message: ClientMessage) {
+    if (this.ticket) return
+    this.waiting = message
+    if (this.connected) this.flush()
+    else this.connect()
+  }
+
+  private flush() {
+    if (this.waiting && this.send(this.waiting)) this.waiting = undefined
+  }
+
+  private clear() {
+    this.connected = false
+    this.pending = undefined
+    window.clearTimeout(this.ackTimer)
+    this.ticket = undefined
+    this.state = undefined
+    this.waiting = undefined
+    this.retry = 0
+    try { sessionStorage.removeItem(ticketKey) } catch { /* Optional persistence. */ }
+    this.callbacks.change()
+  }
+
+  private send(message: ClientMessage) {
+    if (this.socket?.readyState !== WebSocket.OPEN) return false
+    this.socket.send(JSON.stringify(message))
+    return true
+  }
+
+  private connect() {
+    if (!this.active || (this.socket && this.socket.readyState < WebSocket.CLOSING)) return
+    const socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/room-ws')
+    this.socket = socket
+    socket.addEventListener('open', () => {
+      if (socket !== this.socket) return
+      if (this.ticket) this.send({ type: 'resume_3d', code: this.ticket.code, token: this.ticket.token })
+      else {
+        this.connected = true
+        this.flush()
+      }
+    })
+    socket.addEventListener('message', event => {
+      if (socket === this.socket) this.receive(JSON.parse(event.data) as ServerMessage)
+    })
+    socket.addEventListener('close', event => {
+      if (socket !== this.socket) return
+      this.socket = undefined
+      this.connected = false
+      window.clearTimeout(this.ackTimer)
+      if (event.code === 4001) {
+        this.clear()
+        this.callbacks.change('这个席位已在另一会话打开。')
+      } else if (this.active && this.ticket) {
+        this.callbacks.change('连接中断，正在恢复席位…')
+        this.timer = window.setTimeout(() => this.connect(), Math.min(2500, 350 * (1 + this.retry++)))
+      } else {
+        this.waiting = undefined
+        this.callbacks.change('无法连接本机房间服务。')
+      }
+    })
+  }
+
+  private receive(message: ServerMessage) {
+    switch (message.type) {
+      case 'seat_3d':
+        this.resumed = !!this.ticket
+        this.ticket = { code: message.code, token: message.token, seat: message.seat }
+        this.connected = true
+        this.retry = 0
+        try { sessionStorage.setItem(ticketKey, JSON.stringify(this.ticket)) } catch { /* Optional persistence. */ }
+        this.callbacks.change()
+        break
+      case 'shot_result_3d':
+      case 'snapshot_3d':
+        this.sync(message.state, message.now, message.replay)
+        break
+      case 'shot_ack_3d':
+        if (this.pending?.id === message.shotId) this.pending = undefined
+        break
+      case 'error_3d':
+        if (message.code === 'missing' || message.code === 'expired') {
+          if (this.ticket) {
+            const socket = this.socket
+            this.socket = undefined
+            socket?.close()
+            this.clear()
+          }
+        }
+        if (message.state) {
+          this.pending = undefined
+          this.sync(message.state, message.now)
+        }
+        this.callbacks.change(message.message)
+    }
+  }
+
+  private sync(state: RoomSnapshot, now: number, replay?: ReplayRecord) {
+    if (this.state && this.state.version > state.version) return
+    const recovered = this.resumed && this.pending && this.ticket && state.connected[this.ticket.seat] &&
+      state.accepted[this.ticket.seat] !== this.pending.id && this.pending.turnId === state.match.turnId && !replay
+    if (this.ticket && this.pending && (state.accepted[this.ticket.seat] === this.pending.id ||
+      state.match.turnId !== this.pending.turnId || recovered)) this.pending = undefined
+    if (!this.pending) window.clearTimeout(this.ackTimer)
+    this.resumed = false
+    this.state = state
+    this.nextAt = performance.now() + Math.max(0, state.nextAt - now)
+    this.callbacks.sync(state, replay, replay ? now - replay.startsAt : 0)
+    if (recovered) this.callbacks.change('服务器未收到出手，可以重新瞄准。')
+  }
+}
