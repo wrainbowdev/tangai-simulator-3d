@@ -1,6 +1,11 @@
 import * as T from 'three'
-import { BOX_RADIUS, CAP, TABLE, WALL, forward, shotGeometry, walls } from '../../shared/3d/shot'
-import type { Player, Shot3D, ShotResult, TableState, Vec3 } from '../../shared/3d/shot'
+import { BOX_RADIUS, CAP, TABLE, WALL, shotGeometry, walls } from '../../shared/3d/shot'
+import type { Player, ShotResult, TableState, Vec3 } from '../../shared/3d/shot'
+
+const tableSightPoints = [
+  { x: 0, y: 0, z: 0 },
+  ...[-0.28, 0.28].flatMap(x => [-0.20, 0.20].map(z => ({ x, y: 0, z }))),
+]
 
 function woodGrain() {
   const canvas = document.createElement('canvas')
@@ -88,11 +93,15 @@ export class GameScene {
   private readonly boxBody: T.Mesh
   private readonly boxLid: T.Mesh
   private readonly guides = new T.Group()
-  private readonly arrow = new T.ArrowHelper(new T.Vector3(0, 0, -1), new T.Vector3(), 0.13, 0x236857, 0.022, 0.018)
-  private readonly outline = new T.ArrowHelper(new T.Vector3(0, 0, -1), new T.Vector3(), 0.132, 0xfff7e0, 0.024, 0.024)
-  private readonly projectionLine = new T.Line(new T.BufferGeometry(),
-    new T.LineDashedMaterial({ color: 0x205747, dashSize: 0.010, gapSize: 0.009 }))
-  private readonly strike = new T.Mesh(new T.SphereGeometry(0.0055, 14, 10),
+  private readonly rails: T.Mesh<T.BoxGeometry, T.MeshStandardMaterial>[] = []
+  private readonly railBounds: T.Box3[] = []
+  private readonly sight = new T.Ray()
+  private readonly sightHit = new T.Vector3()
+  private readonly arrow = new T.ArrowHelper(new T.Vector3(0, 0, -1), new T.Vector3(), 0.06, 0x236857, 0.015, 0.013)
+  private readonly outline = new T.ArrowHelper(new T.Vector3(0, 0, -1), new T.Vector3(), 0.06, 0xfff7e0, 0.017, 0.017)
+  private readonly shaft = new T.Mesh(new T.CylinderGeometry(0.0022, 0.0022, 1, 12),
+    new T.MeshBasicMaterial({ color: 0x236857, depthTest: false }))
+  private readonly strike = new T.Mesh(new T.SphereGeometry(0.0035, 14, 10),
     new T.MeshBasicMaterial({ color: 0xffecad, depthTest: false }))
   private readonly history = new T.Group()
 
@@ -124,11 +133,13 @@ export class GameScene {
     table.castShadow = true
     scene.add(table)
     for (const w of walls) {
-      const mesh = new T.Mesh(new T.BoxGeometry(w.width, WALL.height, w.depth), rail)
+      const mesh = new T.Mesh(new T.BoxGeometry(w.width, WALL.height, w.depth), rail.clone())
       mesh.position.set(w.x, WALL.height / 2, w.z)
       mesh.castShadow = true
       mesh.receiveShadow = true
       scene.add(mesh)
+      this.rails.push(mesh)
+      this.railBounds.push(new T.Box3().setFromObject(mesh))
     }
     const ground = new T.Mesh(new T.PlaneGeometry(20, 20),
       new T.MeshStandardMaterial({ color: 0xe4d7c3, roughness: 1 }))
@@ -151,11 +162,13 @@ export class GameScene {
     this.box.castShadow = true
     this.boxBody.castShadow = this.boxLid.castShadow = true
     this.boxBody.receiveShadow = this.boxLid.receiveShadow = true
-    this.guides.add(this.projectionLine, this.outline, this.arrow, this.strike)
+    this.guides.add(this.outline, this.arrow, this.shaft, this.strike)
+    this.shaft.renderOrder = 2
     for (const [index, a] of [this.outline, this.arrow].entries()) {
       const line = a.line.material as T.LineBasicMaterial
       const cone = a.cone.material as T.MeshBasicMaterial
       line.depthTest = cone.depthTest = false
+      a.line.visible = false
       a.line.renderOrder = a.cone.renderOrder = index + 2
     }
     this.strike.renderOrder = 4
@@ -177,29 +190,53 @@ export class GameScene {
     })
   }
 
-  showAim(center: Vec3, shot?: Shot3D) {
-    this.guides.visible = !!shot
-    if (!shot) return
-    const { point, direction } = shotGeometry(center, shot)
-    const heading = forward(shot.yaw)
-    const vector = new T.Vector3().copy(direction)
-    const origin = new T.Vector3().copy(point)
-    this.strike.position.copy(origin)
+  showAim(strike?: ReturnType<typeof shotGeometry>) {
+    this.guides.visible = !!strike
+    if (!strike) return
+    const { point, fingerDirection, fingerStart, length } = strike
+    const vector = new T.Vector3().copy(fingerDirection)
+    this.strike.position.copy(point)
+    const headLength = Math.min(0.015, length * 0.5)
+    this.arrow.setLength(length, headLength, 0.013)
+    this.outline.setLength(length, headLength * 1.15, 0.017)
     for (const arrow of [this.outline, this.arrow]) {
-      arrow.position.copy(origin)
+      arrow.position.copy(fingerStart)
       arrow.setDirection(vector)
     }
-    const projected = this.projectionLine.geometry.getAttribute('position')
-    const start = new T.Vector3(point.x, 0.002, point.z)
-    const end = new T.Vector3(point.x + heading.x * 0.40, 0.002, point.z + heading.z * 0.40)
-    if (!projected) this.projectionLine.geometry.setFromPoints([start, end])
-    else {
-      projected.setXYZ(0, start.x, start.y, start.z)
-      projected.setXYZ(1, end.x, end.y, end.z)
-      projected.needsUpdate = true
+    const shaftLength = length - headLength
+    this.shaft.scale.y = shaftLength
+    this.shaft.position.copy(fingerStart).addScaledVector(vector, shaftLength / 2)
+    this.shaft.quaternion.copy(this.arrow.quaternion)
+  }
+
+  showRails(eye: T.Vector3, subjects: Vec3[], dt: number) {
+    const targets = [...subjects, ...tableSightPoints]
+    this.sight.origin.copy(eye)
+    for (const [index, rail] of this.rails.entries()) {
+      const bounds = this.railBounds[index]
+      const blocksView = bounds.containsPoint(eye) || targets.some(target => {
+        this.sight.direction.copy(target).sub(eye)
+        const distance = this.sight.direction.length()
+        if (!distance) return false
+        this.sight.direction.multiplyScalar(1 / distance)
+        const hit = this.sight.intersectBox(bounds, this.sightHit)
+        return hit !== null && hit.distanceToSquared(eye) < distance ** 2
+      })
+      const targetOpacity = blocksView ? 0.14 : 1
+      const opacity = T.MathUtils.damp(rail.material.opacity, targetOpacity, 22, dt)
+      rail.material.opacity = Math.abs(opacity - targetOpacity) < 0.005 ? targetOpacity : opacity
+      const transparent = rail.material.opacity < 1
+      if (rail.material.transparent !== transparent) {
+        rail.material.transparent = transparent
+        rail.material.depthWrite = !transparent
+        rail.material.needsUpdate = true
+        rail.castShadow = !transparent
+      }
     }
-    this.projectionLine.frustumCulled = false
-    this.projectionLine.computeLineDistances()
+  }
+
+  railOpacities() {
+    return this.rails.map(rail => rail.material.opacity)
   }
 
   showHistory(result?: ShotResult) {

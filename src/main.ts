@@ -98,7 +98,7 @@ function start(solveShot: typeof SolveShot) {
     camera.setMode('aim')
     stage.focus({ preventScroll: true })
     if (mode === 'room') room.aim(true)
-    status.textContent = '调整箭头，再按住空格蓄力。'
+    status.textContent = '箭头指向手指击打点。按住空格，松手锁定力度。'
   }
 
   function exitAim() {
@@ -135,18 +135,18 @@ function start(solveShot: typeof SolveShot) {
     status.textContent = '按 F 进入瞄准。'
   }
 
-  function play(result: ShotResult, after: TableState, startTime = performance.now(), raiseCamera = true) {
+  function play(result: ShotResult, after: TableState, startTime = performance.now()) {
     input.cancel()
     last = result
     playback = { result, start: startTime, after }
     graphics.showHistory()
     report.textContent = ''
     status.textContent = '播放中…'
-    camera.setMode(raiseCamera ? 'replay' : 'observe')
+    camera.setMode('replay')
   }
 
   function shoot(shot: Shot3D) {
-    graphics.showAim(table[shooter].position)
+    graphics.showAim()
     if (mode === 'room') {
       camera.setMode('replay')
       room.shoot(shot)
@@ -233,7 +233,7 @@ function start(solveShot: typeof SolveShot) {
       replayVersion = replay.version
       last = replay.result
       if (elapsedMs < replay.result.duration * 1000) {
-        play(replay.result, state.match.table, performance.now() - elapsedMs, replay.result.shooter === mySeat)
+        play(replay.result, state.match.table, performance.now() - elapsedMs)
       }
     } else if (camera.mode === 'aim' && !mayAim()) {
       input.cancel()
@@ -364,9 +364,13 @@ function start(solveShot: typeof SolveShot) {
     const aiming = camera.mode === 'aim'
     const canCharge = aiming && camera.canAim(now) && mayAim()
     const cap = draw[shooter].position
+    const strike = aiming || debug ? shotGeometry(cap, input.aim) : undefined
     graphics.showTable(draw)
-    graphics.showAim(cap, aiming ? input.aim : undefined)
+    graphics.showAim(aiming ? strike : undefined)
     camera.update(now, cap, input.aim.yaw)
+    const visibleCaps = draw.map(pose => pose.position).filter(p => p.y >= 0)
+    if (aiming && strike) visibleCaps.push(strike.point, strike.fingerStart)
+    graphics.showRails(camera.view.position, visibleCaps, dt)
     graphics.renderer.render(graphics.scene, camera.view)
     const aimDisabled = !aiming && !mayAim()
     if (aimButton.disabled !== aimDisabled) aimButton.disabled = aimDisabled
@@ -383,7 +387,9 @@ function start(solveShot: typeof SolveShot) {
     const strength = input.power(now)
     power.value = strength
     const { yaw, pitch, offset } = input.aim
-    const values = [Math.round(yaw / Math.PI * 180) + '°', (pitch / Math.PI * 180).toFixed(1) + '°',
+    const angle = Math.round(pitch / Math.PI * 1800)
+    const signedAngle = (angle > 0 ? '+' : '') + (angle / 10).toFixed(1) + '°'
+    const values = [Math.round(yaw / Math.PI * 180) + '°', signedAngle,
       Math.round(offset * 100) + '%', Math.round(strength * 100) + '%']
     outputs.forEach((output, i) => {
       if (output.textContent !== values[i]) output.textContent = values[i]
@@ -394,7 +400,9 @@ function start(solveShot: typeof SolveShot) {
       stage.dataset.table = JSON.stringify(draw)
       const project = (point: { x: number; y: number; z: number }) =>
         new Vector3().copy(point).project(camera.view).toArray()
-      stage.dataset.strike = JSON.stringify(project(shotGeometry(cap, input.aim).point))
+      stage.dataset.strike = JSON.stringify(project(strike!.point))
+      stage.dataset.fingerStart = JSON.stringify(project(strike!.fingerStart))
+      stage.dataset.rails = JSON.stringify(graphics.railOpacities())
       stage.dataset.target = JSON.stringify(project(draw[other(shooter)].position))
       stage.dataset.events = JSON.stringify(last?.events ?? [])
       stage.dataset.roomVersion = String(room.state?.version ?? 0)

@@ -7,10 +7,10 @@ export type Shot3D = { yaw: number; pitch: number; offset: number; power: number
 export type Board = { boxHeight: number; initial: TableState }
 
 export const TABLE = { width: 0.8, depth: 0.6, thickness: 0.026 }
-export const WALL = { length: 0.4, height: 0.085, thickness: 0.018 }
+export const WALL = { length: 0.4, height: 0.4, thickness: 0.018 }
 export const BOX_RADIUS = 0.06
 export const CAP = { radius: 0.032, height: 0.015, mass: 0.0045, bevel: 0.0015 }
-export const SHOT = { chargeMs: 1450, minPower: 0.05, maxPitch: Math.PI / 9, maxOffset: 0.65 }
+export const SHOT = { chargeMs: 1450, minPower: 0.05, maxPitch: Math.PI / 15, maxOffset: 0.65 }
 export const FIXED_HZ = 120
 export const SAMPLE_HZ = 30
 
@@ -47,30 +47,44 @@ export function forward(yaw: number): Vec3 {
   return { x: Math.sin(yaw), y: 0, z: -Math.cos(yaw) }
 }
 
+export function chargePower(elapsedMs: number) {
+  const cycle = Math.max(0, elapsedMs) / SHOT.chargeMs % 2
+  const sweep = 1 - Math.abs(cycle - 1)
+  return SHOT.minPower + (1 - SHOT.minPower) * sweep ** 2
+}
+
 export function shotGeometry(center: Vec3, shot: Shot3D) {
   const heading = forward(shot.yaw)
   const right = { x: -heading.z, z: heading.x }
   const lateral = shot.offset * CAP.radius
   const rear = Math.sqrt(CAP.radius ** 2 - lateral ** 2)
-  return {
-    point: {
-      x: center.x - rear * heading.x + lateral * right.x,
-      y: center.y,
-      z: center.z - rear * heading.z + lateral * right.z,
-    },
-    direction: {
-      x: heading.x * Math.cos(shot.pitch),
-      y: Math.sin(shot.pitch),
-      z: heading.z * Math.cos(shot.pitch),
-    },
+  const point = {
+    x: center.x - rear * heading.x + lateral * right.x,
+    y: center.y,
+    z: center.z - rear * heading.z + lateral * right.z,
   }
+  const fingerDirection = {
+    x: heading.x * Math.cos(shot.pitch),
+    y: Math.sin(shot.pitch),
+    z: heading.z * Math.cos(shot.pitch),
+  }
+  // Shorten an upward pointing guide where its tail would go below the table.
+  const length = fingerDirection.y > 0
+    ? Math.min(0.045, Math.max(0.014, (point.y - 0.001) / fingerDirection.y))
+    : 0.045
+  const fingerStart = {
+    x: point.x - length * fingerDirection.x,
+    y: point.y - length * fingerDirection.y,
+    z: point.z - length * fingerDirection.z,
+  }
+  return { point, fingerDirection, fingerStart, length }
 }
 
 export function validShot(input: unknown): input is Shot3D {
   if (!input || typeof input !== 'object') return false
   const { yaw, pitch, offset, power } = input as Shot3D
   return Number.isFinite(yaw) && Math.abs(yaw) <= Math.PI &&
-    Number.isFinite(pitch) && pitch >= 0 && pitch <= SHOT.maxPitch &&
+    Number.isFinite(pitch) && Math.abs(pitch) <= SHOT.maxPitch &&
     Number.isFinite(offset) && Math.abs(offset) <= SHOT.maxOffset &&
     Number.isFinite(power) && power >= SHOT.minPower && power <= 1
 }
@@ -91,6 +105,7 @@ export type ShotResult = {
   final: TableState
   out: [boolean, boolean]
   peak: [number, number]
+  initialVelocity: Vec3
   spin: number
   settled: boolean
 }

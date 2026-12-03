@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
+import { chargePower } from '../shared/3d/shot'
 
 const data = async (stage: Locator, name: string) => JSON.parse((await stage.getAttribute('data-' + name))!)
-async function shouldSeeAim(stage: Locator) {
-  for (const name of ['strike', 'target']) {
+async function shouldSeeAim(stage: Locator, names = ['strike', 'finger-start', 'target']) {
+  for (const name of names) {
     const [x, y, z] = await data(stage, name)
     expect(Math.abs(x), name + ' horizontal').toBeLessThan(0.95)
     expect(Math.abs(y), name + ' vertical').toBeLessThan(0.95)
@@ -12,6 +13,7 @@ async function shouldSeeAim(stage: Locator) {
 }
 
 async function aim(page: Page) {
+  await expect(page.locator('#stage')).toHaveAttribute('data-room-version', '0')
   await page.keyboard.press('f')
   await expect(page.locator('#charge')).toBeEnabled()
 }
@@ -35,9 +37,14 @@ test('observation orbit, camera stability, focus cancellation and repeatable pra
   await aim(page)
   await shouldSeeAim(stage)
   const before = await data(stage, 'camera')
+  const start = await data(stage, 'finger-start')
   await page.keyboard.press('w')
+  await expect(page.locator('#pitch')).toHaveText('+1.0°')
+  await expect.poll(() => data(stage, 'finger-start')).not.toEqual(start)
+  await page.keyboard.press('s')
+  await page.keyboard.press('s')
   await page.keyboard.press('e')
-  await expect(page.locator('#pitch')).toHaveText('1.0°')
+  await expect(page.locator('#pitch')).toHaveText('-1.0°')
   await expect(page.locator('#offset')).toHaveText('5%')
   expect(await data(stage, 'camera')).toEqual(before)
   await page.keyboard.press('d')
@@ -47,7 +54,7 @@ test('observation orbit, camera stability, focus cancellation and repeatable pra
   await expect.poll(async () => (await data(stage, 'camera'))[0].map((v: number) => v.toFixed(4)))
     .toEqual(orbit[0].map((v: number) => v.toFixed(4)))
   await aim(page)
-  await expect(page.locator('#pitch')).toHaveText('1.0°')
+  await expect(page.locator('#pitch')).toHaveText('-1.0°')
   await expect(page.locator('#offset')).toHaveText('5%')
   await page.keyboard.down('Space')
   await expect.poll(async () => parseInt((await page.locator('#power-value').textContent())!)).toBeGreaterThan(5)
@@ -60,8 +67,10 @@ test('observation orbit, camera stability, focus cancellation and repeatable pra
   await page.keyboard.press('Escape')
   await expect(page.locator('#charge')).toBeDisabled()
   await aim(page)
+  const aimCamera = await data(stage, 'camera')
   await page.keyboard.press('Space')
   await expect(page.locator('#view-label')).toHaveText('击打回放')
+  expect(await data(stage, 'camera')).toEqual(aimCamera)
   await expect(page.locator('#replay')).toBeEnabled()
   const state = await data(stage, 'table')
   const shot = await data(stage, 'shot')
@@ -74,11 +83,76 @@ test('observation orbit, camera stability, focus cancellation and repeatable pra
   await expect(page.locator('#replay')).toBeEnabled()
   expect(await data(stage, 'shot')).toEqual(shot)
   expect(await data(stage, 'table')).toEqual(state)
+  const manualReplayCamera = await data(stage, 'camera')
   await page.keyboard.press('v')
   await expect(page.locator('#view-label')).toHaveText('击打回放')
+  expect(await data(stage, 'camera')).toEqual(manualReplayCamera)
+  await page.mouse.move(canvas!.x + canvas!.width * 0.55, canvas!.y + canvas!.height * 0.5)
+  await page.mouse.down()
+  await page.mouse.move(canvas!.x + canvas!.width * 0.61, canvas!.y + canvas!.height * 0.52, { steps: 3 })
+  await page.mouse.up()
+  await expect(page.locator('#view-label')).toHaveText('击打回放')
+  const draggedCamera = await data(stage, 'camera')
+  expect(draggedCamera).not.toEqual(manualReplayCamera)
   await expect(page.locator('#replay')).toBeEnabled()
+  expect(await data(stage, 'camera')).toEqual(draggedCamera)
   expect(await data(stage, 'table')).toEqual(state)
   expect(errors).toEqual([])
+})
+
+test('a sustained Space hold crosses the peak, descends, rises again and releases at the event time', async ({ page }) => {
+  await page.goto('/?debug')
+  const stage = page.locator('#stage')
+  await aim(page)
+  await stage.evaluate(element => {
+    addEventListener('keydown', event => {
+      if (event.code === 'Space' && !event.repeat) element.dataset.pressAt = String(event.timeStamp)
+    })
+    addEventListener('keyup', event => {
+      if (event.code === 'Space') element.dataset.releaseAt = String(event.timeStamp)
+    })
+  })
+  const percent = async () => parseInt((await page.locator('#power-value').textContent())!)
+  const intervals = [25, 40, 55]
+  await page.keyboard.down('Space')
+  await expect.poll(percent, { intervals }).toBeGreaterThan(85)
+  await page.keyboard.down('Space')
+  await expect.poll(percent, { intervals }).toBeLessThan(10)
+  await expect.poll(percent, { intervals }).toBeGreaterThan(24)
+  await expect(stage).toHaveAttribute('data-shot', '')
+  await page.keyboard.up('Space')
+  await expect(stage).not.toHaveAttribute('data-shot', '')
+  const elapsed = Number(await stage.getAttribute('data-release-at')) - Number(await stage.getAttribute('data-press-at'))
+  expect(elapsed).toBeGreaterThan(2900)
+  expect((await data(stage, 'shot')).power).toBeCloseTo(chargePower(elapsed), 6)
+})
+
+test('tall rails fade during rear orbit and close aim without raising the camera', async ({ page }, testInfo) => {
+  await page.goto('/?debug')
+  const stage = page.locator('#stage')
+  await expect(stage).toHaveAttribute('data-room-version', '0')
+  expect((await data(stage, 'rails'))[0]).toBe(1)
+  const bounds = (await stage.locator('canvas').boundingBox())!
+  await page.mouse.move(bounds.x + bounds.width * 0.3, bounds.y + bounds.height * 0.5)
+  await page.mouse.down()
+  await page.mouse.move(bounds.x + bounds.width * 0.3 + bounds.height * 0.5, bounds.y + bounds.height * 0.5, { steps: 10 })
+  await page.mouse.up()
+  await expect.poll(async () => (await data(stage, 'rails'))[0]).toBeLessThan(0.25)
+  await expect(page.locator('#view-label')).toHaveText('观察视角')
+
+  await page.locator('#fixed').check()
+  await aim(page)
+  await page.keyboard.press('Space')
+  await expect(page.locator('#report')).toContainText('碰盖')
+  await aim(page)
+  for (let i = 0; i < 89; i++) await page.keyboard.press('d')
+  await expect(page.locator('#yaw')).toHaveText('178°')
+  await expect.poll(async () => (await data(stage, 'rails'))[0]).toBeLessThan(0.25)
+  const [[, height, z]] = await data(stage, 'camera')
+  expect(height).toBeLessThan(0.15)
+  expect(z).toBeLessThan(-0.3)
+  await shouldSeeAim(stage, ['strike', 'finger-start'])
+  await page.screenshot({ path: testInfo.outputPath('aim-through-faded-rear-rail.png') })
 })
 
 test('390×844 touch viewport separates orbit from aiming and keeps strike in frame', async ({ browser }, testInfo) => {

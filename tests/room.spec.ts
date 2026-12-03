@@ -9,17 +9,21 @@ const score = async (page: Page) => [
 ]
 const parse = (message: string | Buffer) => JSON.parse(message.toString())
 
-async function shoot(page: Page) {
+async function shoot(page: Page, pressDown = false) {
   await expect(page.locator('#view-label')).toHaveText('观察视角')
   await expect(page.locator('#aim')).toBeEnabled()
   await page.keyboard.press('f')
   await expect(page.locator('#charge')).toBeEnabled()
+  if (pressDown) {
+    await page.keyboard.press('s')
+    await expect(page.locator('#pitch')).toHaveText('-1.0°')
+  }
   await page.keyboard.press('Space')
   await expect(page.locator('#charge')).toBeDisabled()
 }
 
 test('two independent sessions reconnect through authoritative shots and finish a match', async ({ browser }) => {
-  test.setTimeout(160_000)
+  test.setTimeout(95_000)
   const [green, orange] = await Promise.all([
     browser.newContext({ reducedMotion: 'reduce' }),
     browser.newContext({ reducedMotion: 'reduce' }),
@@ -33,11 +37,9 @@ test('two independent sessions reconnect through authoritative shots and finish 
     let hostConnections = 0
     let guestConnections = 0
     let hostRoute: WebSocketRoute | undefined
-    let guestRoute: WebSocketRoute | undefined
     let lastShot: ClientMessage | undefined
-    const forceClose = async (client: WebSocketRoute, server: WebSocketRoute) => {
-      await Promise.all([client.close({ code: 4000, reason: 'Regression test disconnect' }), server.close()])
-    }
+    const forceClose = (server: WebSocketRoute) =>
+      server.close({ code: 4000, reason: 'Regression test disconnect' })
     let guestServer: WebSocketRoute | undefined
     await host.routeWebSocket('**/room-ws', client => {
       const server = client.connectToServer()
@@ -49,7 +51,7 @@ test('two independent sessions reconnect through authoritative shots and finish 
           lastShot = payload
           if (missBeforeReceipt) {
             missBeforeReceipt = false
-            await forceClose(client, server)
+            await forceClose(server)
             return
           }
         }
@@ -63,7 +65,7 @@ test('two independent sessions reconnect through authoritative shots and finish 
         const payload = parse(message) as ServerMessage
         if (missBeforeAck && payload.type === 'shot_result_3d') {
           missBeforeAck = false
-          await forceClose(client, server)
+          await forceClose(server)
         } else {
           if (payload.type === 'shot_ack_3d') duplicateAcks++
           client.send(message)
@@ -71,7 +73,6 @@ test('two independent sessions reconnect through authoritative shots and finish 
       })
     })
     await guest.routeWebSocket('**/room-ws', client => {
-      guestRoute = client
       guestConnections++
       guestServer = client.connectToServer()
     })
@@ -98,9 +99,33 @@ test('two independent sessions reconnect through authoritative shots and finish 
     expect(Number(await turn(guest))).toBe(firstTurn)
     await expect.poll(() => score(host)).toEqual([0, 0])
 
-    // The authority applies this shot, while the shooter loses its response.
-    await shoot(host)
+    hostRoute!.send(JSON.stringify({
+      type: 'shoot_3d', turnId: firstTurn, shotId: 'old-angle',
+      shot: { yaw: 0, pitch: -Math.PI / 9, offset: 0, power: 0.7 },
+    }))
+    await expect(host.locator('#status')).toHaveText('出手参数超出范围。')
+    await expect.poll(() => score(host)).toEqual([0, 0])
+
+    const guestStage = guest.locator('#stage')
+    const canvas = (await guestStage.locator('canvas').boundingBox())!
+    await guest.mouse.move(canvas.x + canvas.width * 0.3, canvas.y + canvas.height * 0.5)
+    await guest.mouse.down()
+    await guest.mouse.move(canvas.x + canvas.width * 0.3 + canvas.height * 0.5, canvas.y + canvas.height * 0.5, { steps: 10 })
+    await guest.mouse.up()
+    await expect.poll(async () => JSON.parse((await guestStage.getAttribute('data-rails'))!)[0]).toBeLessThan(0.25)
+    const guestCamera = async () => JSON.parse((await guestStage.getAttribute('data-camera'))!)
+      .flat().map((value: number) => value.toFixed(8))
+    const beforeReplay = await guestCamera()
+
+    // The authority accepts a downward strike, while the shooter loses its response.
+    await shoot(host, true)
     await expect(guest.locator('#score-orange')).toHaveText('1')
+    await expect.poll(async () => {
+      const shot = await guestStage.getAttribute('data-shot')
+      return shot ? JSON.parse(shot).pitch : 0
+    }).toBeLessThan(0)
+    expect(await guestCamera()).toEqual(beforeReplay)
+    expect(JSON.parse((await guestStage.getAttribute('data-rails'))!)[0]).toBeLessThan(0.25)
     await expect.poll(() => hostConnections).toBe(2)
     await expect(host.locator('#score-orange')).toHaveText('1')
     await expect.poll(async () => Number(await turn(host))).toBe(firstTurn + 1)
@@ -114,7 +139,7 @@ test('two independent sessions reconnect through authoritative shots and finish 
     // Lose the shooting peer's connection while the replay is already on screen.
     await shoot(guest)
     await expect(guest.locator('#view-label')).toHaveText('击打回放')
-    await forceClose(guestRoute!, guestServer!)
+    await forceClose(guestServer!)
     await expect(host.locator('#score-green')).toHaveText('1')
     await expect(guest.locator('#turn')).toContainText('你是橙盖')
     await expect.poll(async () => Number(await turn(guest))).toBe(firstTurn + 2)

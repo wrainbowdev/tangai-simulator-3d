@@ -1,4 +1,4 @@
-import { SHOT } from '../../shared/3d/shot'
+import { chargePower, SHOT } from '../../shared/3d/shot'
 import type { Shot3D } from '../../shared/3d/shot'
 
 type Action = 'yawLeft' | 'yawRight' | 'pitchUp' | 'pitchDown' | 'offsetLeft' | 'offsetRight'
@@ -37,18 +37,22 @@ export class GameInput {
     document.addEventListener('visibilitychange', () => this.cancel())
     board.addEventListener('focusout', () => this.cancel())
     for (const button of ui.querySelectorAll<HTMLButtonElement>('[data-adjust]')) {
-      this.bindHold(button, source => {
+      this.bindHold(button, (source, at) => {
         if (!controls.canAim()) return
         const action = button.dataset.adjust as Action
         this.adjust(action, 1)
-        this.held.set(source, { action, at: performance.now() })
+        this.held.set(source, { action, at })
       }, source => { this.held.delete(source) })
       button.addEventListener('click', event => {
         if (event.detail === 0 && controls.canAim()) this.adjust(button.dataset.adjust as Action, 1)
       })
     }
     this.bindHold(ui.querySelector<HTMLButtonElement>('#charge')!,
-      source => this.start(source), (source, cancelled) => cancelled ? this.cancel() : this.release(source))
+      (source, at) => this.start(source, at), (source, at, cancelled) => {
+        if (this.charge?.source !== source) return
+        if (cancelled) this.cancel()
+        else this.release(source, at)
+      })
 
     let swipe: { id: number; x: number } | undefined
     board.addEventListener('pointerdown', event => {
@@ -66,17 +70,17 @@ export class GameInput {
     }
   }
 
-  private bindHold(button: HTMLButtonElement, down: (source: string) => void,
-    up: (source: string, cancelled: boolean) => void) {
+  private bindHold(button: HTMLButtonElement, down: (source: string, at: number) => void,
+    up: (source: string, at: number, cancelled: boolean) => void) {
     button.addEventListener('pointerdown', event => {
       if (event.button !== 0) return
       event.preventDefault()
       this.board.focus({ preventScroll: true })
       button.setPointerCapture(event.pointerId)
-      down('pointer:' + event.pointerId)
+      down('pointer:' + event.pointerId, event.timeStamp)
     })
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
-      button.addEventListener(type, event => up('pointer:' + event.pointerId, type !== 'pointerup'))
+      button.addEventListener(type, event => up('pointer:' + event.pointerId, event.timeStamp, type !== 'pointerup'))
     }
   }
 
@@ -97,7 +101,7 @@ export class GameInput {
       if (target.closest('button, input') && target.id !== 'charge') return
       if (!this.controls.canCharge()) return
       event.preventDefault()
-      if (!event.repeat) this.start('Space')
+      if (!event.repeat) this.start('Space', event.timeStamp)
       return
     }
     if (event.code === 'Tab' && target === this.board && !event.shiftKey) {
@@ -122,7 +126,7 @@ export class GameInput {
     this.held.delete(event.code)
     if (event.code === 'Space' && this.charge?.source === 'Space') {
       event.preventDefault()
-      this.release('Space')
+      this.release('Space', event.timeStamp)
     }
     if (event.code === 'Tab' && this.hasTab) {
       event.preventDefault()
@@ -137,8 +141,8 @@ export class GameInput {
     switch (action) {
       case 'yawLeft': aim.yaw -= step * 2 * factor; break
       case 'yawRight': aim.yaw += step * 2 * factor; break
-      case 'pitchUp': aim.pitch = clamp(aim.pitch + step * factor, 0, SHOT.maxPitch); break
-      case 'pitchDown': aim.pitch = clamp(aim.pitch - step * factor, 0, SHOT.maxPitch); break
+      case 'pitchUp': aim.pitch = clamp(aim.pitch + step * factor, -SHOT.maxPitch, SHOT.maxPitch); break
+      case 'pitchDown': aim.pitch = clamp(aim.pitch - step * factor, -SHOT.maxPitch, SHOT.maxPitch); break
       case 'offsetLeft': aim.offset = clamp(aim.offset - 0.05 * factor, -SHOT.maxOffset, SHOT.maxOffset); break
       case 'offsetRight': aim.offset = clamp(aim.offset + 0.05 * factor, -SHOT.maxOffset, SHOT.maxOffset); break
     }
@@ -152,21 +156,21 @@ export class GameInput {
     }
   }
 
-  start(source: string) {
+  private start(source: string, at: number) {
     if (!this.controls.canCharge() || this.charge) return
-    this.charge = { source, start: performance.now() }
+    this.charge = { source, start: at }
   }
 
-  release(source: string) {
+  private release(source: string, at: number) {
     if (this.charge?.source !== source) return
-    const power = this.power(performance.now())
+    const power = this.power(at)
     this.charge = undefined
     if (this.controls.canCharge()) this.controls.submit({ ...this.aim, power })
   }
 
   power(now: number) {
     if (!this.charge) return this.fixedPower ?? 0
-    return this.fixedPower ?? clamp((now - this.charge.start) / SHOT.chargeMs, SHOT.minPower, 1)
+    return this.fixedPower ?? chargePower(now - this.charge.start)
   }
 
   get charging() { return this.charge !== undefined }

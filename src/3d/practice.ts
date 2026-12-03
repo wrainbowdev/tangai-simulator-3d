@@ -15,8 +15,8 @@ export const practice: Practice[] = [
     aim: { yaw: Math.atan2(0.16, -0.04), pitch: 0, offset: 0 },
   },
   {
-    name: '低盒跳盖', detail: '调高俯仰，用足力道从低盒上方越过。', boxHeight: 0.012,
-    initial: [pose(0, 0.16), pose(0, -0.24)],
-    aim: { yaw: 0, pitch: 0, offset: 0 },
+    name: '绕盒擦碰', detail: '沿白盒右侧贴桌经过，试着擦碰橙盖。', boxHeight: 0.048,
+    initial: [pose(0.02, 0.165), pose(0.20, -0.14)],
+    aim: { yaw: Math.atan2(0.18, 0.305), pitch: 0, offset: 0 },
   },
 ]

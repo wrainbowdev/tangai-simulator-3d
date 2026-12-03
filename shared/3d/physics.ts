@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat'
 import {
-  BOX_RADIUS, CAP, FIXED_HZ, SAMPLE_HZ, TABLE, WALL, other, shotGeometry, walls,
+  BOX_RADIUS, CAP, FIXED_HZ, SAMPLE_HZ, SHOT, TABLE, WALL, other, shotGeometry, walls,
 } from './shot'
 import type { Board, Player, Shot3D, ShotEvent, ShotFrame, ShotResult, TableState, Vec3 } from './shot'
 
@@ -11,7 +11,9 @@ export function initPhysics() {
 
 const copyVector = ({ x, y, z }: Vec3): Vec3 => ({ x, y, z })
 const players = [0, 1] as const
-const impulseAtFullPower = CAP.mass * 2.65
+const horizontalImpulseAtFullPower = CAP.mass * 5.30
+const upwardImpulseAtFullPower = CAP.mass * 0.095
+const downwardImpulseAtFullPower = CAP.mass * 0.075
 const hasClearedSurface = (p: Vec3) =>
   Math.abs(p.x) > TABLE.width / 2 + CAP.radius || Math.abs(p.z) > TABLE.depth / 2 + CAP.radius
 
@@ -33,7 +35,8 @@ export function solveShot(
   try {
     const base = world.createCollider(RAPIER.ColliderDesc
       .cuboid(TABLE.width / 2, TABLE.thickness / 2, TABLE.depth / 2)
-      .setTranslation(0, -TABLE.thickness / 2, 0).setFriction(0.27))
+      .setTranslation(0, -TABLE.thickness / 2, 0).setFriction(0.27)
+      .setRestitution(0).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Min))
     const obstacle = world.createCollider(RAPIER.ColliderDesc
       .cylinder(board.boxHeight / 2, BOX_RADIUS).setTranslation(0, board.boxHeight / 2, 0)
       .setFriction(0.23).setRestitution(0.22))
@@ -76,11 +79,18 @@ export function solveShot(
     const peak: [number, number] = [initial[0].position.y, initial[1].position.y]
     const airborne = [false, false]
     const grounded = [false, false]
-    const { point, direction } = shotGeometry(initial[shooter].position, shot)
-    const impulse = impulseAtFullPower * shot.power
+    const { point, fingerDirection } = shotGeometry(initial[shooter].position, shot)
+    const planarImpulse = horizontalImpulseAtFullPower * shot.power
+    // The cap receives only a small fraction of the finger's vertical component.
+    // It has its own scale so stronger planar shots do not increase the lift limit.
+    const verticalFraction = fingerDirection.y / Math.sin(SHOT.maxPitch)
+    const verticalLimit = verticalFraction >= 0 ? upwardImpulseAtFullPower : downwardImpulseAtFullPower
     caps[shooter].body.applyImpulseAtPoint({
-      x: direction.x * impulse, y: direction.y * impulse, z: direction.z * impulse,
+      x: fingerDirection.x * planarImpulse,
+      y: verticalFraction * shot.power * verticalLimit,
+      z: fingerDirection.z * planarImpulse,
     }, point, true)
+    const initialVelocity = copyVector(caps[shooter].body.linvel())
     const spin = caps[shooter].body.angvel().y
 
     let stillTicks = 0
@@ -148,7 +158,7 @@ export function solveShot(
     const final = measure()
     const duration = tick / hz
     if (frames.at(-1)?.time !== duration) frames.push({ time: duration, table: final })
-    return { shot: { ...shot }, shooter, duration, frames, events, final, out, peak, spin, settled }
+    return { shot: { ...shot }, shooter, duration, frames, events, final, out, peak, initialVelocity, spin, settled }
   } finally {
     queue.free()
     world.free()

@@ -43,11 +43,11 @@ export function mountUI(root: HTMLElement) {
             <button id="leave-room" type="button">离开房间</button>
           </div>
         </section>
-        <section aria-label="击打控制" class="shot-controls">
-          <div class="section-label">击打</div>
+        <section aria-label="手指弹击控制" class="shot-controls">
+          <div class="section-label">手指弹击</div>
           <div class="adjustments">
             <div><span>朝向</span><output id="yaw">0°</output><button data-adjust="yawLeft" aria-label="向左转">A</button><button data-adjust="yawRight" aria-label="向右转">D</button></div>
-            <div><span>俯仰</span><output id="pitch">0°</output><button data-adjust="pitchDown" aria-label="降低俯仰">S</button><button data-adjust="pitchUp" aria-label="提高俯仰">W</button></div>
+            <div><span>施力角</span><output id="pitch">0.0°</output><button data-adjust="pitchDown" aria-label="向下压弹">S</button><button data-adjust="pitchUp" aria-label="向上挑弹">W</button></div>
             <div><span>偏心</span><output id="offset">0%</output><button data-adjust="offsetLeft" aria-label="向左移击打点">Q</button><button data-adjust="offsetRight" aria-label="向右移击打点">E</button></div>
           </div>
           <div class="power-label"><span>力度</span><output id="power-value">0%</output></div>

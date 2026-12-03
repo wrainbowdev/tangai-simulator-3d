@@ -8,7 +8,7 @@ const impact = { time: 0.12, kind: 'caps', player: 0, point: { x: 0, y: 0, z: 0 
 const shot = { yaw: 0, pitch: 0, offset: 0, power: 0.65 }
 const result: ShotResult = {
   shot, shooter: 0, duration: 0.2, frames: [], final: matchBoard.initial,
-  out: [false, false], events: [], peak: [0.008, 0.008], spin: 0, settled: true,
+  out: [false, false], events: [], peak: [0.008, 0.008], initialVelocity: { x: 0, y: 0, z: -1 }, spin: 0, settled: true,
 }
 
 test('opening knock-out, double out, self-out, miss and clean hit are scored distinctly', () => {
@@ -41,6 +41,9 @@ test('a legal knock-out awards five points, resets the board and can win the gam
 test('shots validate all axes, including finite values and boundaries', () => {
   assert.equal(validShot(shot), true)
   assert.equal(validShot({ yaw: -Math.PI, pitch: SHOT.maxPitch, power: SHOT.minPower, offset: -SHOT.maxOffset }), true)
-  for (const invalid of [null, {}, { ...shot, yaw: Infinity }, { ...shot, pitch: -0.01 },
-    { ...shot, offset: NaN }, { ...shot, power: 1.1 }]) assert.equal(validShot(invalid), false)
+  assert.equal(validShot({ ...shot, pitch: -SHOT.maxPitch }), true)
+  for (const invalid of [null, {}, { ...shot, yaw: Infinity }, { ...shot, pitch: -SHOT.maxPitch - 0.01 },
+    { ...shot, pitch: SHOT.maxPitch + 0.01 }, { ...shot, offset: NaN }, { ...shot, power: 1.1 }]) {
+    assert.equal(validShot(invalid), false)
+  }
 })
