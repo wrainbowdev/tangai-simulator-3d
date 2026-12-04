@@ -1,3 +1,4 @@
+import type { PlayerProfile } from './profile'
 import type { DemonSeat, DemonShotResult, DemonState } from './demon'
 
 export type Four<T> = [T, T, T, T]
@@ -12,6 +13,7 @@ export type DemonRoomSnapshot = {
   code: string
   version: number
   ready: Four<boolean>
+  profiles?: Four<PlayerProfile | null>
   present: Four<boolean>
   connected: Four<boolean>
   phase: 'lobby' | 'playing' | 'finished' | 'abandoned'

@@ -1,3 +1,5 @@
+import { readProfile } from '../shared/3d/profile'
+import type { PlayerProfile } from '../shared/3d/profile'
 import { randomBytes, randomInt } from 'node:crypto'
 import type { RoomSocket } from './room-socket'
 import { solveShot } from '../shared/3d/physics'
@@ -9,7 +11,7 @@ import type { Player } from '../shared/3d/shot'
 const graceMs = 60_000
 const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
 const seats = [0, 1] as const
-type Occupant = { token: string; socket?: RoomSocket; expiry?: ReturnType<typeof setTimeout> }
+type Occupant = { token: string; profile: PlayerProfile; socket?: RoomSocket; expiry?: ReturnType<typeof setTimeout> }
 type Room = {
   state: RoomSnapshot
   seats: [Occupant | null, Occupant | null]
@@ -63,6 +65,8 @@ export function duelRoomServer() {
     occupant.expiry = undefined
     room.seats[seat] = occupant
     membership.set(socket, { room, seat })
+    const profiles = room.state.profiles ??= [null, null]
+    profiles[seat] = occupant.profile
     room.state.present[seat] = true
     room.state.connected[seat] = true
     startWhenReady(room)
@@ -85,6 +89,7 @@ export function duelRoomServer() {
     const expire = () => {
       room.seats[seat] = null
       room.state.present[seat] = false
+      if (room.state.profiles) room.state.profiles[seat] = null
       room.state.ready[seat] = false
       if (room.state.phase === 'playing') room.state.phase = 'abandoned'
       room.state.version++
@@ -124,7 +129,7 @@ export function duelRoomServer() {
           seats: [null, null], first: 0, receipts: [new Map(), new Map()],
         }
         rooms.set(code, room)
-        setSeat(room, 0, socket, { token: randomBytes(24).toString('hex') })
+        setSeat(room, 0, socket, { token: randomBytes(24).toString('hex'), profile: readProfile(m.profile) })
         return
       }
 
@@ -140,7 +145,7 @@ export function duelRoomServer() {
           if (seat === undefined || room.state.phase !== 'lobby') {
             return issue(socket, 'room-unavailable', '房间已满或已经开局。')
           }
-          setSeat(room, seat, socket, { token: randomBytes(24).toString('hex') })
+          setSeat(room, seat, socket, { token: randomBytes(24).toString('hex'), profile: readProfile(m.profile) })
         }
         return
       }
@@ -150,6 +155,16 @@ export function duelRoomServer() {
       const state = room.state
       const now = Date.now()
       if (m.type === 'leave_3d') return detach(socket, true)
+
+      if (m.type === 'profile_3d') {
+        if (state.phase !== 'lobby' && state.phase !== 'finished') return
+        const profile = readProfile(m.profile)
+        room.seats[seat]!.profile = profile
+        if (state.profiles) state.profiles[seat] = profile
+        state.version++
+        snapshot(room)
+        return
+      }
 
       if (m.type === 'ready_3d') {
         if (state.phase === 'playing' || state.phase === 'abandoned' || now < state.nextAt) return

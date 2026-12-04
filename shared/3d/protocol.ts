@@ -1,9 +1,11 @@
+import type { PlayerProfile } from './profile'
 import type { Match } from './rules'
 import type { Player, Shot3D, ShotResult } from './shot'
 
 export type ClientMessage =
-  | { type: 'create_3d' }
-  | { type: 'join_3d'; code: string }
+  | { type: 'create_3d'; profile?: PlayerProfile }
+  | { type: 'join_3d'; code: string; profile?: PlayerProfile }
+  | { type: 'profile_3d'; profile: PlayerProfile }
   | { type: 'resume_3d'; code: string; token: string }
   | { type: 'ready_3d' }
   | { type: 'aim_3d'; turnId: number; active: boolean }
@@ -14,6 +16,7 @@ export type RoomSnapshot = {
   code: string
   version: number
   ready: [boolean, boolean]
+  profiles?: [PlayerProfile | null, PlayerProfile | null]
   present: [boolean, boolean]
   connected: [boolean, boolean]
   phase: 'lobby' | 'playing' | 'finished' | 'abandoned'

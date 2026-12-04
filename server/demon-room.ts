@@ -1,3 +1,5 @@
+import { readProfile } from '../shared/3d/profile'
+import type { PlayerProfile } from '../shared/3d/profile'
 import { randomBytes, randomInt } from 'node:crypto'
 import type { RoomSocket } from './room-socket'
 import { newDemon, placeDemonStart, placeDemonRevival, resolveDemonShot } from '../shared/3d/demon'
@@ -10,7 +12,7 @@ const seats = [0, 1, 2, 3] as const
 const graceMs = 60_000
 const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
 const four = <T>(value: T): Four<T> => [value, value, value, value]
-type Occupant = { token: string; socket?: RoomSocket; expiry?: ReturnType<typeof setTimeout> }
+type Occupant = { token: string; profile: PlayerProfile; socket?: RoomSocket; expiry?: ReturnType<typeof setTimeout> }
 type Room = {
   state: DemonRoomSnapshot
   occupants: Four<Occupant | null>
@@ -63,6 +65,8 @@ export function demonRoomServer() {
     occupant.socket = socket
     room.occupants[seat] = occupant
     membership.set(socket, { room, seat })
+    const profiles = room.state.profiles ??= four(null)
+    profiles[seat] = occupant.profile
     room.state.present[seat] = room.state.connected[seat] = true
     startWhenReady(room)
     room.state.version++
@@ -85,6 +89,7 @@ export function demonRoomServer() {
     const expire = () => {
       room.occupants[seat] = null
       state.present[seat] = state.ready[seat] = false
+      if (state.profiles) state.profiles[seat] = null
       if (state.phase === 'playing' || state.phase === 'finished') state.phase = 'abandoned'
       state.version++
       if (!room.occupants.some(Boolean)) rooms.delete(state.code)
@@ -113,7 +118,7 @@ export function demonRoomServer() {
         occupants: four(null), receipts: [new Map(), new Map(), new Map(), new Map()],
       }
       rooms.set(code, room)
-      setSeat(room, 0, socket, { token: randomBytes(24).toString('hex') })
+      setSeat(room, 0, socket, { token: randomBytes(24).toString('hex'), profile: readProfile(m.profile) })
       return
     }
 
@@ -130,7 +135,7 @@ export function demonRoomServer() {
         if (seat === undefined || room.state.phase !== 'lobby') {
           return issue(socket, 'room-unavailable', '房间已满或已经开局。')
         }
-        setSeat(room, seat, socket, { token: randomBytes(24).toString('hex') })
+        setSeat(room, seat, socket, { token: randomBytes(24).toString('hex'), profile: readProfile(m.profile) })
       }
       return
     }
@@ -141,6 +146,16 @@ export function demonRoomServer() {
     const lobby = state.phase === 'lobby' || state.phase === 'finished'
     const role = state.roleBySeat[seat]
     if (m.type === 'leave_3d') return detach(socket, true)
+
+    if (m.type === 'profile_3d') {
+      if (state.phase !== 'lobby' && state.phase !== 'finished') return
+      const profile = readProfile(m.profile)
+      room.occupants[seat]!.profile = profile
+      if (state.profiles) state.profiles[seat] = profile
+      state.version++
+      snapshot(room)
+      return
+    }
 
     if (m.type === 'choose_demon_3d' || m.type === 'demon_warrior_order_3d') {
       const host = seats.find(i => room.occupants[i])
