@@ -151,7 +151,15 @@ footer { bottom: var(--bottom); left: var(--left); margin: 0; color: #e1e8e1; te
 }
 
 #boss-panel { left: var(--left); top: calc(var(--top) + 52px); width: min(230px, 42vw); }
-.boss-local-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+#boss-panel-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; }
+.boss-panel-chevron {
+  width: 7px; height: 7px; margin-right: 3px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+#boss-panel-toggle[aria-expanded="true"] .boss-panel-chevron { transform: rotate(225deg); }
+.panel #boss-panel:has(#boss-panel-toggle[aria-expanded="false"]:not([hidden])) { width: max-content; padding: 0; }
+.panel #boss-panel:has(#boss-panel-toggle[aria-expanded="false"]:not([hidden])) #boss-panel-toggle { border: 0; }
+.boss-local-actions { display: flex; justify-content: flex-end; margin-top: 6px; }
 #boss-setup, #boss-revive { margin-top: 8px; }
 #boss-confirm { margin-top: 6px; }
 #boss-rules { margin-top: 6px; font-size: 11px; color: var(--muted); }
@@ -267,3 +275,29 @@ footer { bottom: var(--bottom); left: var(--left); margin: 0; color: #e1e8e1; te
 #duel-rules summary { cursor: pointer; }
 #duel-rules ul { margin: 6px 0; padding-inline-start: 17px; }
 #duel-rules li + li { margin-top: 3px; }
+
+/* Phone HUD: lighten the surfaces, not the text or touch targets. */
+@media (max-width: 625px) and (pointer: coarse), (max-height: 480px) and (pointer: coarse) {
+  .stage::after {
+    background: linear-gradient(180deg, #101612a3, transparent 19%, transparent 88%, #10161232);
+  }
+  .activity-feed, .match-hud, .boss-turn, #practice-panel, .panel .shot-controls {
+    background: #121b1880;
+    box-shadow: none;
+  }
+  .activity-feed {
+    width: max-content;
+    max-width: min(244px, 68vw);
+    padding: 3px 6px;
+    border-radius: 7px;
+  }
+  .activity-feed .status { font-size: 11px; line-height: 1.24; }
+  .activity-feed .report { margin-top: 2px; line-height: 1.24; }
+  .match-hud { min-width: 0; padding: 3px 8px; }
+  .match-hud .score { font-size: 18px; gap: 5px; }
+  .boss-turn { padding: 3px 6px; }
+  #practice-panel { width: min(176px, 45vw); }
+  .stage-foot > span { background: #121b1873; }
+  .shot-controls { --chip: #25332e9e; }
+  .shot-controls #charge { background: #b8f2dcd1; border-color: #b8f2dccc; }
+}

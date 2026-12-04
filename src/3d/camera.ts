@@ -9,9 +9,9 @@ const transitionMs = 250
 
 export function aimPosition(cap: Vec3, yaw: number, aspect: number) {
   const heading = forward(yaw)
-  const distance = aspect < 1.0 ? 0.225 : 0.22
-  const height = aspect < 1.0 ? 0.137 : 0.123
-  return { x: cap.x - heading.x * distance, y: cap.y + height - 0.008, z: cap.z - heading.z * distance }
+  const distance = aspect < 1.0 ? 0.185 : 0.18
+  const height = aspect < 1.0 ? 0.225 : 0.215
+  return { x: cap.x - heading.x * distance, y: cap.y + height, z: cap.z - heading.z * distance }
 }
 
 export class TableCamera {
@@ -77,12 +77,13 @@ export class TableCamera {
     this.controls.enabled = this.mode === 'replay' || (this.mode === 'observe' && !this.top && !this.placement)
     const d = this.desired
     const narrow = this.view.aspect < 1.0
-    d.fov = this.mode === 'replay' ? this.replayFov : narrow ? 58 : 50
+    d.fov = this.mode === 'replay' ? this.replayFov
+      : this.mode === 'aim' ? (narrow ? 60 : 56) : (narrow ? 58 : 50)
     if (this.mode === 'aim') {
       const heading = forward(yaw)
       const eye = aimPosition(cap, yaw, this.view.aspect)
       d.position.set(eye.x, eye.y, eye.z)
-      d.lookAt(cap.x + heading.x * 0.105, cap.y + 0.008, cap.z + heading.z * 0.105)
+      d.lookAt(cap.x + heading.x * 0.065, cap.y + 0.008, cap.z + heading.z * 0.065)
     } else if (this.mode === 'observe' && (this.top || this.placement)) {
       d.position.set(0, this.placement ? Math.max(0.92, 0.83 / (2 * Math.tan(d.fov * Math.PI / 360) * this.view.aspect) + 0.1) : narrow ? 1.32 : 0.92, 0.0001)
       d.lookAt(0, 0, 0)

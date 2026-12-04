@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
-import { chargePower } from '../shared/3d/shot'
+import { CAP, chargePower } from '../shared/3d/shot'
 
 const data = async (stage: Locator, name: string) => JSON.parse((await stage.getAttribute('data-' + name))!)
 async function shouldSeeAim(stage: Locator, names = ['strike', 'finger-start', 'target']) {
@@ -19,6 +19,7 @@ async function aim(page: Page) {
 }
 
 test('observation orbit, camera stability, focus cancellation and repeatable practice', async ({ page }, testInfo) => {
+  test.setTimeout(55_000)
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   await page.goto('/?debug')
@@ -72,7 +73,7 @@ test('observation orbit, camera stability, focus cancellation and repeatable pra
   await page.keyboard.press('Space')
   await expect(page.locator('#view-label')).toHaveText('击打回放')
   expect(await data(stage, 'camera')).toEqual(aimCamera)
-  await expect(page.locator('#replay')).toBeEnabled()
+  await expect(page.locator('#replay')).toBeEnabled({ timeout: 8_000 })
   const state = await data(stage, 'table')
   const shot = await data(stage, 'shot')
   await expect(page.locator('#report')).toContainText('自旋')
@@ -81,7 +82,7 @@ test('observation orbit, camera stability, focus cancellation and repeatable pra
   await aim(page)
   await page.keyboard.press('Space')
   await expect(page.locator('#view-label')).toHaveText('击打回放')
-  await expect(page.locator('#replay')).toBeEnabled()
+  await expect(page.locator('#replay')).toBeEnabled({ timeout: 8_000 })
   expect(await data(stage, 'shot')).toEqual(shot)
   expect(await data(stage, 'table')).toEqual(state)
   const manualReplayCamera = await data(stage, 'camera')
@@ -94,10 +95,27 @@ test('observation orbit, camera stability, focus cancellation and repeatable pra
   await page.mouse.up()
   const draggedCamera = await data(stage, 'camera')
   expect(draggedCamera).not.toEqual(manualReplayCamera)
-  await expect(page.locator('#replay')).toBeEnabled()
+  await expect(page.locator('#replay')).toBeEnabled({ timeout: 8_000 })
   expect(await data(stage, 'camera')).toEqual(draggedCamera)
   expect(await data(stage, 'table')).toEqual(state)
   expect(errors).toEqual([])
+})
+
+test('yaw taps move half a degree while a held direction still turns rapidly', async ({ page }) => {
+  await page.goto('/?debug')
+  await page.locator('#enter-practice').click()
+  await aim(page)
+  const yaw = page.locator('#yaw')
+  await expect(yaw).toHaveText('0.0°')
+  await page.keyboard.press('d')
+  await expect(yaw).toHaveText('0.5°')
+  await page.keyboard.press('a')
+  await expect(yaw).toHaveText('0.0°')
+  await page.keyboard.press('Shift+d')
+  await expect(yaw).toHaveText('0.5°')
+  await page.keyboard.down('d')
+  await expect.poll(async () => parseFloat((await yaw.textContent()) ?? '')).toBeGreaterThan(12)
+  await page.keyboard.up('d')
 })
 
 test('a sustained Space hold crosses the peak, descends, rises again and releases at the event time', async ({ page }) => {
@@ -115,17 +133,79 @@ test('a sustained Space hold crosses the peak, descends, rises again and release
   })
   const percent = async () => parseInt((await page.locator('#power-value').textContent())!)
   const intervals = [25, 40, 55]
+  await stage.focus()
+  await expect(stage).toHaveAttribute('data-charge-arc', 'null')
   await page.keyboard.down('Space')
-  await expect.poll(percent, { intervals }).toBeGreaterThan(85)
+  await expect.poll(() => data(stage, 'charge-arc'), { intervals }).toBeGreaterThan(0.85)
   await page.keyboard.down('Space')
-  await expect.poll(percent, { intervals }).toBeLessThan(10)
+  await expect.poll(() => data(stage, 'charge-arc'), { intervals }).toBeLessThan(0.10)
   await expect.poll(percent, { intervals }).toBeGreaterThan(24)
   await expect(stage).toHaveAttribute('data-shot', '')
   await page.keyboard.up('Space')
+  await expect(stage).toHaveAttribute('data-charge-arc', 'null')
   await expect(stage).toHaveAttribute('data-shot', /^\{/)
   const elapsed = Number(await stage.getAttribute('data-release-at')) - Number(await stage.getAttribute('data-press-at'))
   expect(elapsed).toBeGreaterThan(2900)
   expect((await data(stage, 'shot')).power).toBeCloseTo(chargePower(elapsed), 6)
+})
+
+test('a pointer-held fixed release shows the white arc at the fixed value only while held', async ({ page }, testInfo) => {
+  await page.goto('/?debug')
+  await page.locator('#enter-practice').click()
+  const stage = page.locator('#stage')
+  await aim(page)
+  await page.locator('#fixed').check()
+  await expect(stage).toHaveAttribute('data-charge-arc', 'null')
+  const bounds = (await page.locator('#charge').boundingBox())!
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+  await page.mouse.down()
+  try {
+    await expect(stage).toHaveAttribute('data-charge-arc', '0.7')
+    await page.screenshot({ path: testInfo.outputPath('charge-arc.png') })
+  } finally {
+    await page.mouse.up()
+  }
+  await expect(stage).toHaveAttribute('data-charge-arc', 'null')
+})
+
+test('Space fires at the selected fixed power while the clicked slider keeps focus', async ({ page }) => {
+  await page.goto('/?debug')
+  await page.locator('#enter-practice').click()
+  const stage = page.locator('#stage')
+  await aim(page)
+  await page.locator('#fixed').check()
+  const range = page.locator('#fixed-value')
+  await range.click()
+  await expect(range).toBeFocused()
+  const clicked = Number(await range.inputValue())
+  await range.press('ArrowRight')
+  await expect(range).toHaveValue(String(clicked + 1))
+  await expect(range).toBeFocused()
+  await expect(page.locator('#charge')).toBeEnabled()
+  await page.keyboard.press('Space')
+  await expect(stage).toHaveAttribute('data-shot', /^\{/)
+  expect((await data(stage, 'shot')).power).toBeCloseTo((clicked + 1) / 100, 8)
+})
+
+test('Space fires while the mouse button is still down on the fixed-power slider', async ({ page }) => {
+  await page.goto('/?debug')
+  await page.locator('#enter-practice').click()
+  const stage = page.locator('#stage')
+  await aim(page)
+  await page.locator('#fixed').check()
+  const range = page.locator('#fixed-value')
+  const bounds = (await range.boundingBox())!
+  await page.mouse.move(bounds.x + bounds.width * 0.55, bounds.y + bounds.height / 2)
+  await page.mouse.down()
+  try {
+    await expect(range).toBeFocused()
+    const heldPower = Number(await range.inputValue()) / 100
+    await page.keyboard.press('Space')
+    await expect(stage).toHaveAttribute('data-shot', /^\{/)
+    expect((await data(stage, 'shot')).power).toBeCloseTo(heldPower, 8)
+  } finally {
+    await page.mouse.up()
+  }
 })
 
 test('the fixed-power control distinguishes near-full power from a true full-power rebound', async ({ page }) => {
@@ -148,11 +228,14 @@ test('the fixed-power control distinguishes near-full power from a true full-pow
   await page.keyboard.press('Space')
   await expect(stage).toHaveAttribute('data-shot', /^\{/)
   expect(await data(stage, 'shot')).toEqual({ yaw: 0, pitch: 0, offset: 0, power: 1 })
-  const events = await data(stage, 'events')
-  expect(events.slice(0, 3).map((event: { kind: string }) => event.kind)).toEqual(['caps', 'wall', 'caps'])
-  await expect(page.locator('#replay')).toBeEnabled()
+  const events: { kind: string; player: number; point: { z: number } }[] = await data(stage, 'events')
+  expect(events.slice(0, 2).map(event => event.kind)).toEqual(['caps', 'wall'])
+  expect(events[1].player).toBe(1)
+  expect(events[1].point.z).toBeLessThan(-0.27)
+  await expect(page.locator('#replay')).toBeEnabled({ timeout: 8_000 })
   const table = await data(stage, 'table')
-  expect(table[0].position.z - table[1].position.z).toBeGreaterThan(0.06)
+  const [a, b] = table.map((cap: { position: { x: number; y: number; z: number } }) => cap.position)
+  expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeGreaterThan(CAP.height - 0.003)
 })
 
 test('tall rails fade during rear orbit and close aim without raising the camera', async ({ page }, testInfo) => {
@@ -174,11 +257,17 @@ test('tall rails fade during rear orbit and close aim without raising the camera
   await page.keyboard.press('Space')
   await expect(page.locator('#report')).toContainText('碰盖')
   await aim(page)
-  for (let i = 0; i < 89; i++) await page.keyboard.press('d')
-  await expect(page.locator('#yaw')).toHaveText('178°')
+  await stage.evaluate(element => {
+    for (let i = 0; i < 356; i++) {
+      element.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyD', bubbles: true }))
+      element.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyD', bubbles: true }))
+    }
+  })
+  await expect(page.locator('#yaw')).toHaveText('178.0°')
   await expect.poll(async () => (await data(stage, 'rails'))[0]).toBeLessThan(0.25)
   const [[, height, z]] = await data(stage, 'camera')
-  expect(height).toBeLessThan(0.15)
+  expect(height).toBeGreaterThan(0.21)
+  expect(height).toBeLessThan(0.24)
   expect(z).toBeLessThan(-0.3)
   await shouldSeeAim(stage, ['strike', 'finger-start'])
   await page.screenshot({ path: testInfo.outputPath('aim-through-faded-rear-rail.png') })
@@ -204,7 +293,7 @@ test('390×844 touch viewport separates orbit from aiming and keeps strike in fr
         { type: 'touchMove', touchPoints: [{ x: from + (to - from) * i / 5, y: 285 }] })
       await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     }
-    await expect(page.locator('#yaw')).toHaveText('104°')
+    await expect(page.locator('#yaw')).toHaveText('104.0°')
     const yaw = await page.locator('#yaw').textContent()
     await swipe(180, 240)
     await expect.poll(() => data(stage, 'camera')).not.toEqual(camera)

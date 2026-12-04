@@ -109,7 +109,7 @@ function start(solveShot: typeof SolveShot) {
           return DEMON_SEATS.map(role => bySeat[state.roleBySeat.indexOf(role)])
         })()
         : seatLooks([profile.value], inBoss() ? DEMON_NAMES : DUEL_NAMES)
-    graphics.setCapLooks(looks)
+    graphics.setCapLooks(looks, inBoss() ? 0 : undefined)
     for (const seat of [0, 1]) {
       const tag = ui('cap-tag-' + seat)
       tag.replaceChildren()
@@ -288,6 +288,11 @@ function start(solveShot: typeof SolveShot) {
     ].join(' · ')
   }
 
+  function setBossPanelExpanded(expanded: boolean) {
+    ui('boss-panel-toggle').setAttribute('aria-expanded', String(expanded))
+    ui('boss-panel-content').hidden = !expanded
+  }
+
   function refreshBoss(next?: DemonState) {
     if (!inBoss()) return
     if (next) {
@@ -304,7 +309,9 @@ function start(solveShot: typeof SolveShot) {
     const activeSession = playing && (mode === 'boss' || demonRoom.state?.phase === 'playing')
     camera.placement = !playback && activeSession && (boss.phase === 'setup' || boss.phase === 'revive-place')
     ui('boss-setup').hidden = !canPlaceBoss() || boss.phase !== 'setup'
-    ui('boss-revive').hidden = !canPlaceBoss() || boss.phase !== 'revive-place'
+    const showRevive = canPlaceBoss() && boss.phase === 'revive-place'
+    if (mode === 'boss' && showRevive && ui('boss-revive').hidden) setBossPanelExpanded(true)
+    ui('boss-revive').hidden = !showRevive
     ui('boss-round').textContent = boss.phase === 'setup' ? '魔王模式' : '第 ' + boss.bigRound + ' 大回合'
     ui('boss-role').textContent = playback ? '击打回放' : boss.phase === 'finished' ? (boss.winner === 'demon' ? '魔王获胜' : '勇士获胜')
       : boss.phase === 'setup' ? '开局布阵'
@@ -417,6 +424,7 @@ function start(solveShot: typeof SolveShot) {
     last = undefined
     report.textContent = ''
     graphics.showHistory()
+    setBossPanelExpanded(true)
     bossFormation.value = 'line'
     const next = newDemon()
     formationDraft = next.table
@@ -623,7 +631,7 @@ function start(solveShot: typeof SolveShot) {
     ui('boss-entry').hidden = !inBoss()
     ui('boss-match-you').hidden = mode !== 'boss-room'
     ui('boss-room-panel').hidden = mode !== 'boss-room'
-    ui('boss-local-entry').hidden = ui('boss-local-actions').hidden = mode !== 'boss'
+    ui('boss-local-entry').hidden = ui('boss-local-actions').hidden = ui('boss-panel-toggle').hidden = mode !== 'boss'
     ui('boss-pass-play').setAttribute('aria-pressed', String(mode === 'boss'))
     ui('boss-online-play').setAttribute('aria-pressed', String(mode === 'boss-room'))
     refreshLooks()
@@ -666,6 +674,7 @@ function start(solveShot: typeof SolveShot) {
     else { refreshBossRoom(); ui('boss-ready').focus() }
   })
   bossMode.addEventListener('click', () => { if (!inBoss()) selectMode('boss') })
+  ui('boss-panel-toggle').addEventListener('click', () => setBossPanelExpanded(ui('boss-panel-content').hidden))
   ui('boss-reset').addEventListener('click', startBoss)
   ui('boss-pass-play').addEventListener('click', () => selectMode('boss'))
   ui('boss-online-play').addEventListener('click', () => selectMode('boss-room'))
@@ -830,12 +839,14 @@ function start(solveShot: typeof SolveShot) {
     }
 
     const aiming = camera.mode === 'aim'
+    const strength = input.power(now)
     const canCharge = aiming && camera.canAim(now) && mayAim()
     const cap = draw[shooter].position
     const strike = aiming || debug ? shotGeometry(cap, input.aim) : undefined
     graphics.setBoxHollow(hollow)
     graphics.showTable(draw)
     graphics.showAim(aiming ? strike : undefined)
+    graphics.showChargeArc(cap, input.aim.yaw, canCharge && input.charging ? strength : undefined)
     camera.update(now, cap, input.aim.yaw)
     const visibleCaps = draw.map(pose => pose.position).filter(p => p.y >= 0)
     if (aiming && strike) visibleCaps.push(strike.point, strike.fingerStart)
@@ -853,13 +864,12 @@ function start(solveShot: typeof SolveShot) {
     const replayDisabled = !last || !!playback
     if (replayButton.disabled !== replayDisabled) replayButton.disabled = replayDisabled
     for (const button of adjustments) button.disabled = !aiming
-    const strength = input.power(now)
     power.value = strength
     const { yaw, pitch, offset } = input.aim
     const angle = Math.round(pitch / Math.PI * 1800)
     const signedAngle = (angle > 0 ? '+' : '') + (angle / 10).toFixed(1) + '°'
     const shownPower = strength === 1 ? 100 : Math.min(99, Math.round(strength * 100))
-    const values = [Math.round(yaw / Math.PI * 180) + '°', signedAngle,
+    const values = [(Math.round(yaw / Math.PI * 1800) / 10).toFixed(1) + '°', signedAngle,
       Math.round(offset * 100) + '%', shownPower + '%']
     outputs.forEach((output, i) => {
       if (output.textContent !== values[i]) output.textContent = values[i]
@@ -873,6 +883,7 @@ function start(solveShot: typeof SolveShot) {
       stage.dataset.strike = JSON.stringify(project(strike!.point))
       stage.dataset.fingerStart = JSON.stringify(project(strike!.fingerStart))
       stage.dataset.rails = JSON.stringify(graphics.railOpacities())
+      stage.dataset.chargeArc = JSON.stringify(graphics.chargeArcProgress())
       stage.dataset.target = JSON.stringify(project(draw[inBoss() ? (shooter + 1) % 4 : other(shooter as Player)].position))
       stage.dataset.demon = inBoss() ? JSON.stringify(boss) : ''
       stage.dataset.events = JSON.stringify(last?.events ?? [])

@@ -41,11 +41,11 @@ export class GameInput {
       this.bindHold(button, (source, at) => {
         if (!controls.canAim()) return
         const action = button.dataset.adjust as Action
-        this.adjust(action, 1)
+        this.adjust(action, 1, true)
         this.held.set(source, { action, at })
       }, source => { this.held.delete(source) })
       button.addEventListener('click', event => {
-        if (event.detail === 0 && controls.canAim()) this.adjust(button.dataset.adjust as Action, 1)
+        if (event.detail === 0 && controls.canAim()) this.adjust(button.dataset.adjust as Action, 1, true)
       })
     }
     this.bindHold(ui.querySelector<HTMLButtonElement>('#charge')!,
@@ -98,13 +98,16 @@ export class GameInput {
     if (action && this.controls.canAim()) {
       event.preventDefault()
       if (!event.repeat) {
-        this.adjust(action, 1)
+        this.adjust(action, 1, true)
         this.held.set(event.code, { action, at: performance.now() })
       }
       return
     }
     if (event.code === 'Space') {
-      if (target.closest('button, input') && target.id !== 'charge') return
+      // The fixed-power slider keeps focus while the pointer adjusts it.
+      // Space can fire without taking away its arrow-key behavior.
+      const fixedSlider = this.fixedPower !== undefined && target.matches('input#fixed-value[type="range"]:enabled')
+      if (target.closest('button, input') && target.id !== 'charge' && !fixedSlider) return
       if (!this.controls.canCharge()) return
       event.preventDefault()
       if (!event.repeat) this.start('Space', event.timeStamp)
@@ -141,12 +144,13 @@ export class GameInput {
     }
   }
 
-  private adjust(action: Action, amount: number) {
+  private adjust(action: Action, amount: number, tap = false) {
     const factor = amount * (this.shifts.size ? 0.25 : 1)
+    const yawDegrees = tap ? 0.5 * amount : 2 * factor
     const aim = this.aim
     switch (action) {
-      case 'yawLeft': aim.yaw -= step * 2 * factor; break
-      case 'yawRight': aim.yaw += step * 2 * factor; break
+      case 'yawLeft': aim.yaw -= step * yawDegrees; break
+      case 'yawRight': aim.yaw += step * yawDegrees; break
       case 'pitchUp': aim.pitch = clamp(aim.pitch + step * factor, -SHOT.maxPitch, SHOT.maxPitch); break
       case 'pitchDown': aim.pitch = clamp(aim.pitch - step * factor, -SHOT.maxPitch, SHOT.maxPitch); break
       case 'offsetLeft': aim.offset = clamp(aim.offset - 0.05 * factor, -SHOT.maxOffset, SHOT.maxOffset); break

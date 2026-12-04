@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { applyDemonResult, demonFormation, newDemon, placeDemonRevival, placeDemonStart, validDemonSetup } from '../shared/3d/demon'
+import { CAP, TABLE } from '../shared/3d/shot'
 import type { DemonState } from '../shared/3d/demon'
 
 type Result = Parameters<typeof applyDemonResult>[1]
@@ -9,8 +10,11 @@ const stillIn: Eliminated = [false, false, false, false]
 const allWarriorsOut: Eliminated = [false, true, true, true]
 const demonOut: Eliminated = [true, false, false, false]
 
+const d = 2 * CAP.radius
+const lineX = [-1.5 * d, -0.5 * d, 0.5 * d, 1.5 * d] as const
+
 function opening() {
-  const state = placeDemonStart(newDemon(), [-0.096, -0.032, 0.032, 0.096])
+  const state = placeDemonStart(newDemon(), [...lineX])
   assert.ok(state)
   return state
 }
@@ -104,7 +108,7 @@ test('魔王：复活弹结束后只分开复活棋子，不推走原地的勇�
   const resolved = settle(revived)
   const a = resolved.table[0].position, b = resolved.table[1].position
   assert.deepEqual(b, occupied)
-  assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= 0.064)
+  assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= d - 1e-8)
 })
 
 test('魔王：四种模板均合法，孤立、重叠或离开开放桌沿的阵形不合法', () => {
@@ -113,15 +117,18 @@ test('魔王：四种模板均合法，孤立、重叠或离开开放桌沿的�
     assert.ok(validDemonSetup(table), name)
   }
   assert.equal(placeDemonStart(newDemon(), [0, 0, 0, 0]), undefined)
-  assert.equal(placeDemonStart(newDemon(), [-0.096, -0.032, 0.032, 0.34]), undefined)
-  assert.equal(placeDemonStart(newDemon(), [-0.096, -0.032, 0.032, 0.096], [0.12, 0.12, 0.12, 0.12]), undefined)
+  assert.equal(placeDemonStart(newDemon(), [lineX[0], lineX[1], lineX[2], 0.34]), undefined)
+  assert.equal(placeDemonStart(newDemon(), [...lineX], [0.12, 0.12, 0.12, 0.12]), undefined)
 })
 
-test('魔王：底线阵形沿用 2D 摆位和魔王/勇士顺序', () => {
-  const centimetres = (preset: Parameters<typeof demonFormation>[0]) => demonFormation(preset)
-    .map(({ position }) => [Number((40 + position.x * 100).toFixed(2)), Number((30 + position.z * 100).toFixed(2))])
-  assert.deepEqual(centimetres('line'), [[30.28, 56.45], [36.76, 56.45], [43.24, 56.45], [49.72, 56.45]])
-  assert.deepEqual(centimetres('triangle'), [[40, 49.97], [33.52, 56.45], [40, 56.45], [46.48, 56.45]])
-  assert.deepEqual(centimetres('diamond'), [[40, 45.23], [36.76, 50.84], [43.24, 50.84], [40, 56.45]])
-  assert.deepEqual(centimetres('box'), [[36.76, 49.97], [43.24, 49.97], [36.76, 56.45], [43.24, 56.45]])
+test('魔王：四种阵形按实物盖径贴近，保留魔王/勇士顺序和开放边间距', () => {
+  const offset = d + 0.0008
+  const base = TABLE.depth / 2 - CAP.radius - 0.0035
+  const h = offset * Math.sqrt(3) / 2
+  const positions = (preset: Parameters<typeof demonFormation>[0]) => demonFormation(preset)
+    .map(({ position: { x, z } }) => [x, z])
+  assert.deepEqual(positions('line'), [[-1.5 * offset, base], [-0.5 * offset, base], [0.5 * offset, base], [1.5 * offset, base]])
+  assert.deepEqual(positions('triangle'), [[0, base - offset], [-offset, base], [0, base], [offset, base]])
+  assert.deepEqual(positions('diamond'), [[0, base - 2 * h], [-offset / 2, base - h], [offset / 2, base - h], [0, base]])
+  assert.deepEqual(positions('box'), [[-offset / 2, base - offset], [offset / 2, base - offset], [-offset / 2, base], [offset / 2, base]])
 })

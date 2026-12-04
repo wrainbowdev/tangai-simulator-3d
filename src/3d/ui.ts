@@ -145,33 +145,38 @@ export function mountUI(root: HTMLElement) {
           </div>
         </section>
         <section id="boss-panel" aria-label="魔王设置" hidden>
-          <div id="boss-local-actions" class="boss-local-actions">
-            <strong>4 人热座</strong><button id="boss-reset" type="button">新一局</button>
+          <button id="boss-panel-toggle" type="button" aria-expanded="true" aria-controls="boss-panel-content" hidden>
+            <strong>4 人热座</strong><span class="boss-panel-chevron" aria-hidden="true"></span>
+          </button>
+          <div id="boss-panel-content">
+            <div id="boss-local-actions" class="boss-local-actions">
+              <button id="boss-reset" type="button">新一局</button>
+            </div>
+            <div id="boss-setup" hidden>
+              <label for="boss-formation" class="section-label">开局阵形</label>
+              <select id="boss-formation">
+                <option value="line">横排</option><option value="triangle">三角</option>
+                <option value="diamond">菱形</option><option value="box">方阵</option>
+              </select>
+              <p class="description">也可在开放桌沿拖动棋子；四枚须相邻连成一组。</p>
+              <button id="boss-confirm" class="primary" type="button">确认摆棋</button>
+            </div>
+            <div id="boss-revive" hidden>
+              <p class="description">点桌面选魔王复活点，或用默认位置。</p>
+              <button id="boss-revive-default" type="button">使用默认落点</button>
+            </div>
+            <details id="boss-rules">
+              <summary>模式规则</summary>
+              <p>魔王 2 命，对抗 3 位勇士；初始每轮 2 弹，复活后 1 弹。</p>
+              <p>第 1 大回合全员禁杀，出界要重弹。勇士在出局后第 2 个大回合从圆柱复活。</p>
+              <p>魔王 2 命耗尽，勇士胜；3 位勇士同时出局，魔王胜。</p>
+            </details>
           </div>
-          <div id="boss-setup" hidden>
-            <label for="boss-formation" class="section-label">开局阵形</label>
-            <select id="boss-formation">
-              <option value="line">横排</option><option value="triangle">三角</option>
-              <option value="diamond">菱形</option><option value="box">方阵</option>
-            </select>
-            <p class="description">也可在开放桌沿拖动棋子；四枚须相邻连成一组。</p>
-            <button id="boss-confirm" class="primary" type="button">确认摆棋</button>
-          </div>
-          <div id="boss-revive" hidden>
-            <p class="description">点桌面选魔王复活点，或用默认位置。</p>
-            <button id="boss-revive-default" type="button">使用默认落点</button>
-          </div>
-          <details id="boss-rules">
-            <summary>模式规则</summary>
-            <p>魔王 2 命，对抗 3 位勇士；初始每轮 2 弹，复活后 1 弹。</p>
-            <p>第 1 大回合全员禁杀，出界要重弹。勇士在出局后第 2 个大回合从圆柱复活。</p>
-            <p>魔王 2 命耗尽，勇士胜；3 位勇士同时出局，魔王胜。</p>
-          </details>
         </section>
         <section aria-label="手指弹击控制" class="shot-controls">
           <div class="section-label" aria-hidden="true">手指弹击</div>
           <div class="adjustments">
-            <div><span>朝向</span><output id="yaw">0°</output><button data-adjust="yawLeft" aria-label="向左转">A</button><button data-adjust="yawRight" aria-label="向右转">D</button></div>
+            <div><span>朝向</span><output id="yaw">0.0°</output><button data-adjust="yawLeft" aria-label="向左转">A</button><button data-adjust="yawRight" aria-label="向右转">D</button></div>
             <div><span>施力角</span><output id="pitch">0.0°</output><button data-adjust="pitchDown" aria-label="向下压弹">S</button><button data-adjust="pitchUp" aria-label="向上挑弹">W</button></div>
             <div><span>偏心</span><output id="offset">0%</output><button data-adjust="offsetLeft" aria-label="向左移击打点">Q</button><button data-adjust="offsetRight" aria-label="向右移击打点">E</button></div>
           </div>
@@ -204,7 +209,7 @@ export function mountUI(root: HTMLElement) {
       <p id="turn" class="description"></p>
       <p id="duel-round" class="description"></p>
     </div>
-    <footer>拖拽旋转 · 滚轮缩放 · Tab 俯视 · Shift 细调</footer>
+    <footer>拖拽旋转 · 滚轮缩放 · Tab 俯视 · A/D 点按 0.5°，长按粗调 · Shift 细调</footer>
     </div>
     <header class="site-header">
       <div class="brand"><span class="brand-mark" aria-hidden="true">◉</span><div><h1>Tangai Simulator <span>3D</span></h1><span class="brand-tag">TABLETOP FLICK</span></div></div>

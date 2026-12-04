@@ -9,9 +9,60 @@ export type Board = { boxHeight: number; initial: TableState }
 export const TABLE = { width: 0.8, depth: 0.6, thickness: 0.026 }
 export const WALL = { length: 0.4, height: 0.4, thickness: 0.018 }
 export const BOX_RADIUS = 0.06
-export const CAP = { radius: 0.032, height: 0.015, mass: 0.0045, bevel: 0.0015 }
+// Outside dimensions from the physical reference. Mass has not been measured.
+export const CAP = { radius: 0.02125, height: 0.017, mass: 0.0045, rounding: 0.0008 }
+const capHalf = CAP.height / 2
+export type CapShape = 'rim' | 'round-cylinder'
+export const CAP_RIM_ROUNDING = 0.00022
+const rimCore = CAP.radius - CAP_RIM_ROUNDING
+// Convex core, from underside to crown, used for tabletop support.
+const capCoreProfile = [
+  [rimCore - 0.00025, -capHalf + CAP_RIM_ROUNDING],
+  [rimCore, -capHalf + 0.0005],
+  [rimCore - 0.00085, capHalf - CAP_RIM_ROUNDING - 0.00115],
+  [rimCore - 0.00145, capHalf - CAP_RIM_ROUNDING],
+] as const
+export const CAP_RIM_VERTICES = new Float32Array(capCoreProfile.flatMap(([r, y]) =>
+  Array.from({ length: 48 }, (_, i) => {
+    const a = i * 2 * Math.PI / 48
+    return [r * Math.cos(a), y, r * Math.sin(a)]
+  }).flat()))
+
+// Model lateral rail contact at the sidewall rather than on the thin lower
+// lip. Keep the full radius and restitution, but reduce the torque lever.
+const capRailProfile = [
+  [rimCore - 0.00050, -capHalf + CAP_RIM_ROUNDING],
+  [rimCore, -capHalf + 0.0085],
+  [rimCore - 0.00085, capHalf - CAP_RIM_ROUNDING - 0.00115],
+  [rimCore - 0.00145, capHalf - CAP_RIM_ROUNDING],
+] as const
+export const CAP_RAIL_VERTICES = new Float32Array(capRailProfile.flatMap(([r, y]) =>
+  Array.from({ length: 48 }, (_, i) => {
+    const a = i * 2 * Math.PI / 48
+    return [r * Math.cos(a), y, r * Math.sin(a)]
+  }).flat()))
+
+// Rounded convex envelope for the simulated strike position. The visual
+// shell also has the small concave transition from the lip into the wall.
+const normals = capCoreProfile.slice(1).map(([r, y], i) => {
+  const [prevR, prevY] = capCoreProfile[i]
+  return Math.atan2(prevR - r, y - prevY)
+})
+const capContactProfile = capCoreProfile.flatMap(([r, y], i) => {
+  const from = normals[i - 1] ?? -Math.PI / 2
+  const to = normals[i] ?? Math.PI / 2
+  return Array.from({ length: 5 }, (_, j) => {
+    const a = from + (to - from) * j / 4
+    return [r + CAP_RIM_ROUNDING * Math.cos(a), y + CAP_RIM_ROUNDING * Math.sin(a)] as const
+  })
+})
+const upperStrike = capContactProfile.findIndex(([, y]) => y >= 0)
+const [strikeLoR, strikeLoY] = capContactProfile[upperStrike - 1]
+const [strikeHiR, strikeHiY] = capContactProfile[upperStrike]
+const capStrikeRadius = strikeLoR + (strikeHiR - strikeLoR) * (-strikeLoY) / (strikeHiY - strikeLoY)
 export const SHOT = { chargeMs: 1450, minPower: 0.05, maxPitch: Math.PI / 15, maxOffset: 0.65 }
-export const FIXED_HZ = 720
+export const MAX_LAUNCH_SPEED = 10
+export const FIXED_HZ = 1440
 export const SAMPLE_HZ = 30
 
 export const walls = [
@@ -48,10 +99,14 @@ export function duelFormation(roundNumber = 1, rackNumber = 1): TableState {
 
 export const matchBoard: Board = { boxHeight: 0.048, initial: duelFormation() }
 
-// Vertical support of the solid cylinder at the pose used by Rapier.
-export function capBottomClearance(position: Vec3, rotation: Rotation) {
-  const axisY = Math.min(1, Math.abs(1 - 2 * (rotation.x ** 2 + rotation.z ** 2)))
-  const extent = CAP.height / 2 * axisY + CAP.radius * Math.sqrt(1 - axisY ** 2)
+// Conservative support of the rounded convex core, including the rounded skirt.
+// The axis is signed because each end of the cap has a different radius.
+export function capBottomClearance(position: Vec3, rotation: Rotation, shape: CapShape = 'rim') {
+  const ay = Math.max(-1, Math.min(1, 1 - 2 * (rotation.x ** 2 + rotation.z ** 2)))
+  const ar = Math.sqrt(Math.max(0, 1 - ay ** 2))
+  const extent = shape === 'rim'
+    ? Math.max(...capCoreProfile.map(([r, y]) => r * ar - y * ay)) + CAP_RIM_ROUNDING
+    : (capHalf - CAP.rounding) * Math.abs(ay) + (CAP.radius - CAP.rounding) * ar + CAP.rounding
   return position.y - extent
 }
 
@@ -69,11 +124,26 @@ export function chargePower(elapsedMs: number) {
   return SHOT.minPower + (1 - SHOT.minPower) * sweep ** 4
 }
 
-export function shotGeometry(center: Vec3, shot: Shot3D) {
+// Preserve the low-power calibration; blend in headroom above 70%.
+export function launchSpeed(power: number) {
+  const high = Math.max(0, (power - 0.7) / 0.3)
+  const previous = 7.95 * power * (1 + 0.25 * high ** 2)
+  const top = Math.max(0, (power - 0.90) / 0.10)
+  return previous + (MAX_LAUNCH_SPEED - 9.9375) * top ** 2
+}
+
+// The boosted range moves too far per base step at impact. Choose once
+// per shot so both browser and room authority use the same integration.
+export function shotPhysicsHz(power: number) {
+  return launchSpeed(power) > 7.95 ? 2160 : FIXED_HZ
+}
+
+export function shotGeometry(center: Vec3, shot: Shot3D, shape: CapShape = 'rim') {
   const heading = forward(shot.yaw)
   const right = { x: -heading.z, z: heading.x }
-  const lateral = shot.offset * CAP.radius
-  const rear = Math.sqrt(CAP.radius ** 2 - lateral ** 2)
+  const radius = shape === 'rim' ? capStrikeRadius : CAP.radius
+  const lateral = shot.offset * radius
+  const rear = Math.sqrt(radius ** 2 - lateral ** 2)
   const point = {
     x: center.x - rear * heading.x + lateral * right.x,
     y: center.y,

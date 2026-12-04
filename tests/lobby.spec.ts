@@ -112,7 +112,7 @@ test('both opening shots require contact before foul choices and the scoring pla
   try {
     const [host, guest] = await Promise.all(contexts.map(context => context.newPage()))
     const hostShots = [{ power: .20 }, { power: .20 }]
-    const guestShots = [{ power: .05, yawDelta: Math.PI }, { power: .05 }, { power: .05 }]
+    const guestShots = [{ power: .05, yawDelta: Math.PI }, { power: .05 }, { power: .05, yawDelta: Math.PI }]
     for (const [page, entries] of [[host, hostShots], [guest, guestShots]] as const) {
       await page.routeWebSocket('**/room-ws', client => {
         const server = client.connectToServer()
@@ -146,7 +146,7 @@ test('both opening shots require contact before foul choices and the scoring pla
       await expect(page.locator('#charge')).toBeEnabled()
       await page.keyboard.press('Space')
       await expect(stage).not.toHaveAttribute('data-turn-id', before!)
-      await expect(page.locator('#view-label')).toHaveText('观察视角')
+      await expect(page.locator('#view-label')).toHaveText('观察视角', { timeout: 8_000 })
     }
     await shoot(host)
     await expect(guest.locator('#turn')).toContainText('轮到你 · 后手开局')

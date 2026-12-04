@@ -66,10 +66,19 @@ function makeCap(look: SeatLook) {
   const color = CAP_COLORS[look.color].shell
   const r = CAP.radius
   const h = CAP.height
+  const half = h / 2
+  // Photo-matched render shell: an almost vertical ribbed wall, a softly
+  // rolled crown, and a fine flange seated on the very bottom of the cap.
+  // Keep this independent of the low-rim physics calibration.
+  const lowerWall = r - 0.00065
+  const upperWall = r - 0.00087
   const profile = [
-    [0, h / 2], [r - 0.003, h / 2], [r - 0.001, h / 2 - 0.001],
-    [r, h / 2 - 0.003], [r, -h / 2 + 0.0015], [r - 0.0015, -h / 2],
-    [r - 0.004, -h / 2], [r - 0.004, h / 2 - 0.004], [0, h / 2 - 0.004],
+    [0, half], [r - 0.00165, half], [r - 0.00115, half - 0.00018],
+    [upperWall, half - 0.00065], [upperWall, half - 0.0015],
+    [lowerWall, -half + 0.00112], [lowerWall, -half + 0.00078],
+    [r - 0.00016, -half + 0.00078], [r, -half + 0.00057],
+    [r, -half + 0.00022], [r - 0.00020, -half],
+    [r - 0.00185, -half], [r - 0.00205, half - 0.0022], [0, half - 0.0022],
   ].map(([x, y]) => new T.Vector2(x, y))
   const plastic = new T.MeshPhysicalMaterial({
     color, roughness: 0.42, clearcoat: 0.28, clearcoatRoughness: 0.33, side: T.DoubleSide,
@@ -79,23 +88,25 @@ function makeCap(look: SeatLook) {
   cap.receiveShadow = true
   group.add(cap)
   const ribs = new T.InstancedMesh(
-    new T.BoxGeometry(0.0013, 0.009, 0.0014),
-    new T.MeshStandardMaterial({ color: new T.Color(color).multiplyScalar(0.77), roughness: 0.43 }), 42,
+    new T.BoxGeometry(0.00058, 0.0124, 0.00036),
+    new T.MeshStandardMaterial({ color: new T.Color(color).multiplyScalar(0.77), roughness: 0.43 }), 64,
   )
   const dummy = new T.Object3D()
+  const ribRadius = (lowerWall + upperWall) / 2 - 0.00002
   for (let i = 0; i < ribs.count; i++) {
     const a = i / ribs.count * Math.PI * 2
-    dummy.position.set(Math.sin(a) * (r - 0.0004), -0.001, Math.cos(a) * (r - 0.0004))
+    dummy.position.set(Math.sin(a) * ribRadius, 0, Math.cos(a) * ribRadius)
     dummy.rotation.y = a
     dummy.updateMatrix()
     ribs.setMatrixAt(i, dummy.matrix)
   }
   group.add(ribs)
   const ink = new T.MeshBasicMaterial({ color: 0xfff5df, side: T.DoubleSide })
-  const ring = new T.Mesh(new T.RingGeometry(0.022, 0.0235, 40), ink)
+  const ring = new T.Mesh(new T.RingGeometry(r * 0.68, r * 0.73, 40), ink)
   ring.rotation.x = -Math.PI / 2
   ring.position.y = h / 2 + 0.00015
   group.add(ring)
+  const symbolInk = ink.clone()
   const symbols = new Map<CapIcon, T.Group>()
   for (const key of Object.keys(CAP_ICONS) as CapIcon[]) {
     const symbol = new T.Group()
@@ -103,7 +114,7 @@ function makeCap(look: SeatLook) {
     group.add(symbol)
     symbols.set(key, symbol)
     const plane = (width: number, length: number, x: number, angle = 0) => {
-      const bar = new T.Mesh(new T.PlaneGeometry(width, length), ink)
+      const bar = new T.Mesh(new T.PlaneGeometry(width, length), symbolInk)
       bar.rotation.set(-Math.PI / 2, 0, angle)
       bar.position.set(x, ring.position.y, 0)
       symbol.add(bar)
@@ -115,7 +126,7 @@ function makeCap(look: SeatLook) {
       plane(0.004, 0.020, 0, Math.PI / 2)
     } else {
       const sides = key === 'triangle' ? 3 : key === 'dot' ? 26 : 4
-      const dot = new T.Mesh(new T.CircleGeometry(key === 'dot' ? 0.006 : 0.009, sides, key === 'square' ? Math.PI / 4 : Math.PI / 2), ink)
+      const dot = new T.Mesh(new T.CircleGeometry(key === 'dot' ? 0.006 : 0.009, sides, key === 'square' ? Math.PI / 4 : Math.PI / 2), symbolInk)
       dot.rotation.x = -Math.PI / 2
       dot.position.y = ring.position.y
       symbol.add(dot)
@@ -123,12 +134,26 @@ function makeCap(look: SeatLook) {
   }
   return {
     group,
-    setLook(next: SeatLook) {
+    setLook(next: SeatLook, isDemon: boolean) {
+      symbolInk.color.setHex(isDemon ? 0xff4555 : 0xfff5df)
       plastic.color.setHex(CAP_COLORS[next.color].shell)
       ribs.material.color.copy(plastic.color).multiplyScalar(0.77)
       symbols.forEach((symbol, key) => { symbol.visible = key === next.icon })
     },
   }
+}
+
+const chargeArcSegments = 120
+const chargeArcAngle = 2 * Math.PI / 3
+
+function makeChargeArc(opacity: number) {
+  const mesh = new T.Mesh(
+    new T.RingGeometry(CAP.radius + 0.0045, CAP.radius + 0.0075,
+      chargeArcSegments, 1, Math.PI / 6, chargeArcAngle),
+    new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity, depthWrite: false, toneMapped: false }),
+  )
+  mesh.rotation.x = -Math.PI / 2
+  return mesh
 }
 
 export class GameScene {
@@ -147,16 +172,18 @@ export class GameScene {
   private readonly boxBody: T.Mesh
   private readonly boxLid: T.Mesh
   private readonly guides = new T.Group()
+  private readonly chargeArc = new T.Group()
+  private readonly chargeTrack = makeChargeArc(0.27)
+  private readonly chargeFill = makeChargeArc(1)
   private readonly rails: T.Mesh<RoundedBoxGeometry, T.MeshStandardMaterial>[] = []
   private readonly railBounds: T.Box3[] = []
   private readonly sight = new T.Ray()
   private readonly sightHit = new T.Vector3()
-  private readonly arrow = new T.ArrowHelper(new T.Vector3(0, 0, -1), new T.Vector3(), 0.06, 0x236857, 0.015, 0.013)
-  private readonly outline = new T.ArrowHelper(new T.Vector3(0, 0, -1), new T.Vector3(), 0.06, 0xfff7e0, 0.017, 0.017)
+  private readonly arrow = new T.ArrowHelper(new T.Vector3(0, 0, -1), new T.Vector3(), 0.06, 0xffffff, 0.015, 0.013)
   private readonly shaft = new T.Mesh(new T.CylinderGeometry(0.0022, 0.0022, 1, 12),
-    new T.MeshBasicMaterial({ color: 0x236857, depthTest: false }))
+    new T.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, depthWrite: false }))
   private readonly strike = new T.Mesh(new T.SphereGeometry(0.0035, 14, 10),
-    new T.MeshBasicMaterial({ color: 0xffecad, depthTest: false }))
+    new T.MeshBasicMaterial({ color: 0xffecad, depthTest: false, transparent: true, depthWrite: false }))
   private readonly history = new T.Group()
 
   constructor(host: HTMLElement) {
@@ -235,17 +262,20 @@ export class GameScene {
     this.box.castShadow = true
     this.boxBody.castShadow = this.boxLid.castShadow = true
     this.boxBody.receiveShadow = this.boxLid.receiveShadow = true
-    this.guides.add(this.outline, this.arrow, this.shaft, this.strike)
+    this.guides.add(this.arrow, this.shaft, this.strike)
     this.shaft.renderOrder = 2
-    for (const [index, a] of [this.outline, this.arrow].entries()) {
-      const line = a.line.material as T.LineBasicMaterial
-      const cone = a.cone.material as T.MeshBasicMaterial
-      line.depthTest = cone.depthTest = false
-      a.line.visible = false
-      a.line.renderOrder = a.cone.renderOrder = index + 2
-    }
+    this.arrow.line.visible = false
+    const arrowHead = this.arrow.cone.material as T.MeshBasicMaterial
+    arrowHead.depthTest = false
+    arrowHead.transparent = true
+    arrowHead.depthWrite = false
+    this.arrow.cone.renderOrder = 3
     this.strike.renderOrder = 4
-    scene.add(this.box, ...this.caps.map(cap => cap.group), this.guides, this.history)
+    this.chargeTrack.renderOrder = 1
+    this.chargeFill.renderOrder = 2
+    this.chargeArc.add(this.chargeTrack, this.chargeFill)
+    this.chargeArc.visible = false
+    scene.add(this.box, ...this.caps.map(cap => cap.group), this.guides, this.history, this.chargeArc)
   }
 
   setBoxHeight(height: number) {
@@ -262,9 +292,9 @@ export class GameScene {
     this.boxHollow.visible = hollow
   }
 
-  setCapLooks(looks: readonly SeatLook[]) {
+  setCapLooks(looks: readonly SeatLook[], demonRole?: number) {
     looks.forEach((look, i) => {
-      this.caps[i]?.setLook(look)
+      this.caps[i]?.setLook(look, i === demonRole)
       this.capColors[i] = CAP_COLORS[look.color].shell
     })
   }
@@ -278,6 +308,19 @@ export class GameScene {
     })
   }
 
+  showChargeArc(cap: Vec3, yaw: number, power?: number) {
+    this.chargeArc.visible = power !== undefined
+    if (power === undefined) return
+    this.chargeArc.position.set(cap.x, cap.y + CAP.height / 2 + 0.009, cap.z)
+    this.chargeArc.rotation.y = -yaw
+    // RingGeometry uses two indexed triangles per angular segment.
+    this.chargeFill.geometry.setDrawRange(0, 6 * Math.round(chargeArcSegments * T.MathUtils.clamp(power, 0, 1)))
+  }
+
+  chargeArcProgress() {
+    return this.chargeArc.visible ? this.chargeFill.geometry.drawRange.count / (6 * chargeArcSegments) : null
+  }
+
   showAim(strike?: ReturnType<typeof shotGeometry>) {
     this.guides.visible = !!strike
     if (!strike) return
@@ -286,11 +329,8 @@ export class GameScene {
     this.strike.position.copy(point)
     const headLength = Math.min(0.015, length * 0.5)
     this.arrow.setLength(length, headLength, 0.013)
-    this.outline.setLength(length, headLength * 1.15, 0.017)
-    for (const arrow of [this.outline, this.arrow]) {
-      arrow.position.copy(fingerStart)
-      arrow.setDirection(vector)
-    }
+    this.arrow.position.copy(fingerStart)
+    this.arrow.setDirection(vector)
     const shaftLength = length - headLength
     this.shaft.scale.y = shaftLength
     this.shaft.position.copy(fingerStart).addScaledVector(vector, shaftLength / 2)
