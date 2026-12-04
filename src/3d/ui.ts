@@ -15,60 +15,90 @@ export function mountUI(root: HTMLElement) {
               <button id="enter-practice" class="primary" type="button">进入练习</button>
             </div>
             <div id="room-entry" class="mode-entry" hidden>
-          <div id="lobby">
-            <h2>1v1 私人房间</h2>
-            <button id="create-room" class="primary" type="button">创建房间</button>
-            <form id="join-room" class="join">
-              <label for="room-code" class="visually-hidden">房间号</label>
-              <input id="room-code" placeholder="房间号" maxlength="6" required autocomplete="off" autocapitalize="characters">
-              <button type="submit">加入</button>
-            </form>
-          </div>
-          <div id="room-game" hidden>
-            <div class="room-title"><h2>房间 <span id="active-room"></span></h2>
-              <button id="copy-invite" type="button">复制邀请</button></div>
-            <p id="duel-seats" class="seat-list" aria-label="房间席位"></p>
-            <button id="ready" class="primary" type="button">准备</button>
-            <button id="leave-room" type="button">离开房间</button>
-          </div>
+              <div id="lobby">
+                <h2>1v1 私人房间</h2>
+                <button id="create-room" class="primary" type="button">创建房间</button>
+                <form id="join-room" class="join">
+                  <label for="room-code" class="visually-hidden">房间号</label>
+                  <input id="room-code" placeholder="房间号" maxlength="6" required autocomplete="off" autocapitalize="characters">
+                  <button type="submit">加入</button>
+                </form>
+              </div>
+              <div id="room-game" hidden>
+                <div class="room-title"><h2>房间 <span id="active-room"></span></h2>
+                  <button id="copy-invite" type="button">复制邀请</button></div>
+                <p id="duel-seats" class="seat-list" aria-label="房间席位"></p>
+                <label id="duel-format" class="duel-format" for="duel-best-of">
+                  系列赛 <select id="duel-best-of" aria-label="系列赛局数">
+                    <option value="1">一局定胜负</option>
+                    <option value="3">三局两胜</option>
+                    <option value="5">五局三胜</option>
+                    <option value="7">七局四胜</option>
+                    <option value="9">九局五胜</option>
+                    <option value="11">十一局六胜</option>
+                    <option value="13">十三局七胜</option>
+                    <option value="15">十五局八胜</option>
+                  </select>
+                </label>
+                <div id="duel-rps" class="duel-rps" hidden>
+                  <strong>石头剪刀布 · 定先手</strong>
+                  <p id="rps-status" class="description" role="status"></p>
+                  <div class="rps-buttons">
+                    <button id="rps-rock" type="button">石头</button>
+                    <button id="rps-paper" type="button">布</button>
+                    <button id="rps-scissors" type="button">剪刀</button>
+                  </div>
+                </div>
+                <button id="ready" class="primary" type="button">准备</button>
+                <button id="leave-room" type="button">离开房间</button>
+              </div>
+              <details id="duel-rules">
+                <summary>斯诺克玩法</summary>
+                <ul>
+                  <li>猜拳决定首次先手。先手和后手的第一杆都必须碰盖且不能落桌；失误复位重弹，不扣分。</li>
+                  <li>正常回合击落对手得 5 分；自己落桌由对手得 5 分。计分后重摆时由得分者先开。</li>
+                  <li>空杆给对手 1 分，对手可保留落点或让你复位重解。放弃重解，再给对手 5 分并重开。</li>
+                  <li>先到 21 分赢本小局；系列赛下一小局由胜者先手。</li>
+                </ul>
+              </details>
             </div>
             <div id="boss-entry" class="mode-entry" hidden>
               <h2>魔王模式</h2>
-          <div class="boss-mode-switch">
-            <button id="boss-pass-play" type="button" aria-pressed="true">同屏</button>
-            <button id="boss-online-play" type="button" aria-pressed="false">四人联机</button>
-          </div>
-          <div id="boss-local-entry"><p class="description">四位玩家共用一台设备，轮流操作同一张桌。</p><button id="enter-boss" class="primary" type="button">进入同屏对局</button></div>
-          <div id="boss-room-panel" hidden>
-            <div id="boss-lobby">
-              <button id="boss-create" class="primary" type="button">创建魔王房</button>
-              <form id="boss-join" class="join">
-                <label for="boss-room-code" class="visually-hidden">魔王房间号</label>
-                <input id="boss-room-code" placeholder="房间号" maxlength="6" required autocomplete="off" autocapitalize="characters">
-                <button type="submit">加入</button>
-              </form>
-            </div>
-            <div id="boss-room-game" hidden>
-              <div class="room-title"><strong>房间 <span id="boss-active-room"></span></strong>
-                <button id="boss-copy" type="button">复制邀请</button></div>
-              <div id="boss-you" class="description"></div>
-              <div id="boss-seats" aria-label="房间席位"></div>
-              <div id="boss-seat-options" hidden>
-                <label for="boss-demon-seat" class="section-label">指定魔王</label>
-                <select id="boss-demon-seat">
-                  <option value="0">席位 1</option><option value="1">席位 2</option>
-                  <option value="2">席位 3</option><option value="3">席位 4</option>
-                </select>
-                <button id="boss-random-demon" type="button">随机魔王</button>
+              <div class="boss-mode-switch">
+                <button id="boss-pass-play" type="button" aria-pressed="true">同屏</button>
+                <button id="boss-online-play" type="button" aria-pressed="false">四人联机</button>
               </div>
-              <div id="boss-order" hidden>
-                <div class="section-label">勇士行动顺位</div>
-                <div id="boss-order-list"></div>
+              <div id="boss-local-entry"><p class="description">四位玩家共用一台设备，轮流操作同一张桌。</p><button id="enter-boss" class="primary" type="button">进入同屏对局</button></div>
+              <div id="boss-room-panel" hidden>
+                <div id="boss-lobby">
+                  <button id="boss-create" class="primary" type="button">创建魔王房</button>
+                  <form id="boss-join" class="join">
+                    <label for="boss-room-code" class="visually-hidden">魔王房间号</label>
+                    <input id="boss-room-code" placeholder="房间号" maxlength="6" required autocomplete="off" autocapitalize="characters">
+                    <button type="submit">加入</button>
+                  </form>
+                </div>
+                <div id="boss-room-game" hidden>
+                  <div class="room-title"><strong>房间 <span id="boss-active-room"></span></strong>
+                    <button id="boss-copy" type="button">复制邀请</button></div>
+                  <div id="boss-you" class="description"></div>
+                  <div id="boss-seats" aria-label="房间席位"></div>
+                  <div id="boss-seat-options" hidden>
+                    <label for="boss-demon-seat" class="section-label">指定魔王</label>
+                    <select id="boss-demon-seat">
+                      <option value="0">席位 1</option><option value="1">席位 2</option>
+                      <option value="2">席位 3</option><option value="3">席位 4</option>
+                    </select>
+                    <button id="boss-random-demon" type="button">随机魔王</button>
+                  </div>
+                  <div id="boss-order" hidden>
+                    <div class="section-label">勇士行动顺位</div>
+                    <div id="boss-order-list"></div>
+                  </div>
+                  <button id="boss-ready" class="primary" type="button">准备</button>
+                  <button id="boss-leave" type="button">离开房间</button>
+                </div>
               </div>
-              <button id="boss-ready" class="primary" type="button">准备</button>
-              <button id="boss-leave" type="button">离开房间</button>
-            </div>
-          </div>
             </div>
             <p id="lobby-status" class="description lobby-status" role="status">正在加载物理引擎…</p>
           </section>
@@ -103,7 +133,16 @@ export function mountUI(root: HTMLElement) {
         </section>
         <section id="match-room-tools" aria-label="房间操作" hidden>
           <strong>房间 <span id="match-room-code"></span></strong>
+          <button id="duel-next-round" class="primary" type="button" hidden>准备下一小局</button>
           <button id="match-rematch" class="primary" type="button" hidden>返回房间再来一局</button>
+        </section>
+        <section id="duel-decision" aria-label="斯诺克判罚" hidden>
+          <strong id="duel-decision-title"></strong><p id="duel-decision-text" class="description"></p>
+          <div class="decision-buttons">
+            <button id="duel-keep" type="button" hidden>不复位</button>
+            <button id="duel-reset" type="button" hidden>复位重解</button>
+            <button id="duel-forfeit" type="button" hidden>放弃重解</button>
+          </div>
         </section>
         <section id="boss-panel" aria-label="魔王设置" hidden>
           <div id="boss-local-actions" class="boss-local-actions">
@@ -163,6 +202,7 @@ export function mountUI(root: HTMLElement) {
         <span><span id="score-orange">0</span> <i id="score-glyph-1" class="player-dot" aria-hidden="true">Ⅱ</i></span>
       </div>
       <p id="turn" class="description"></p>
+      <p id="duel-round" class="description"></p>
     </div>
     <footer>拖拽旋转 · 滚轮缩放 · Tab 俯视 · Shift 细调</footer>
     </div>

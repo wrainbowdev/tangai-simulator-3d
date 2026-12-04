@@ -19,6 +19,7 @@ import { CAP, matchBoard, other, shotGeometry, SHOT, yawToward } from '../shared
 import type { Board, Player, Pose, Shot3D, ShotEvent, ShotResult, TableState } from '../shared/3d/shot'
 import type { DemonReplayRecord, DemonRoomSnapshot } from '../shared/3d/demon-protocol'
 import type { ReplayRecord, RoomSnapshot } from '../shared/3d/protocol'
+import { validBestOf } from '../shared/3d/rules'
 import type { Verdict } from '../shared/3d/rules'
 
 const root = document.querySelector<HTMLElement>('#app')!
@@ -53,9 +54,10 @@ type PlayResult = ShotResult<readonly Pose[], number>
 const roomCode = ui<HTMLInputElement>('room-code')
 const readyButton = ui<HTMLButtonElement>('ready')
 const verdicts: Record<Verdict, string> = {
-  clean: '有效碰盖', miss: '未碰对方盖，犯规',
-  'self-out': '本方出界，犯规', 'both-out': '双方出界，犯规',
-  'opening-knockout': '首轮禁杀，犯规', knockout: '击落得分',
+  clean: '有效碰盖', miss: '未碰对方盖',
+  'self-out': '自己出界', 'both-out': '双方出界',
+  'opening-knockout': '开局不能击落对手', knockout: '击落得分',
+  forfeit: '放弃重解，重新开局', keep: '保留落点', restore: '复位重解',
 }
 const DUEL_NAMES = ['绿盖', '橙盖'] as const
 const debug = import.meta.env.DEV && new URLSearchParams(location.search).has('debug')
@@ -177,7 +179,7 @@ function start(solveShot: typeof SolveShot) {
       localBossRole() === boss.active && performance.now() >= demonRoom.nextAt
     const state = room.state
     return !!state && room.connected && !room.pending && state.phase === 'playing' &&
-      state.connected.every(Boolean) && room.ticket?.seat === state.match.turn && performance.now() >= room.nextAt
+      !state.match.pendingFoul && state.match.roundWinner === null && state.connected.every(Boolean) && room.ticket?.seat === state.match.turn && performance.now() >= room.nextAt
   }
 
   function enterAim() {
@@ -477,16 +479,61 @@ function start(solveShot: typeof SolveShot) {
     ui('lobby').hidden = !!ticket
     ui('room-game').hidden = !ticket
     if (ticket) ui('active-room').textContent = ticket.code
+    readyButton.disabled = !room.connected
+    readyButton.hidden = !state || state.phase === 'playing' || state.phase === 'rps' || state.phase === 'abandoned'
+    ui('duel-format').hidden = state?.phase !== 'lobby' && state?.phase !== 'finished'
+    ui('duel-rps').hidden = state?.phase !== 'rps'
+    ui('duel-next-round').hidden = true
+    ui('duel-decision').hidden = true
     if (state && ticket) {
-      ui('score-green').textContent = String(state.match.score[0])
-      ui('score-orange').textContent = String(state.match.score[1])
-      const winner = state.match.winner
-      const turn = state.match.turn === ticket.seat ? '轮到你' : '对手回合'
-      const summary = state.phase === 'finished' && winner !== null ? looks[winner].name + '获胜'
+      const match = state.match
+      const format = ui<HTMLSelectElement>('duel-best-of')
+      format.value = String(match.bestOf)
+      format.disabled = ticket.seat !== state.present.findIndex(Boolean) || !room.connected
+      const rps = state.rps
+      if (state.phase === 'rps' && rps) {
+        const submitted = rps.submitted[ticket.seat]
+        const waiting = !state.connected.every(Boolean)
+        ui('rps-status').textContent = waiting ? '等待玩家重新连接。'
+          : submitted ? '已出拳，等待对方。' : rps.lastResult?.winner === null ? '上轮平局，请重新出拳。' : '赢的人先弹。'
+        for (const gesture of ['rock', 'paper', 'scissors']) ui<HTMLButtonElement>('rps-' + gesture).disabled = waiting || submitted
+      }
+
+      ui('score-green').textContent = String(match.score[0])
+      ui('score-orange').textContent = String(match.score[1])
+      const target = match.targetWins
+      ui('duel-round').textContent = match.bestOf === 1 ? '' :
+        '第 ' + match.roundNumber + ' 局 · 局分 ' + match.wins.join(' : ') + ' · ' + target + ' 胜'
+      const detached = !state.connected.every(Boolean)
+      const finishedPoint = match.roundWinner !== null && match.winner === null
+      const myTurn = match.turn === ticket.seat
+      const nextRound = ui<HTMLButtonElement>('duel-next-round')
+      nextRound.hidden = !finishedPoint || !!playback
+      nextRound.disabled = detached
+      nextRound.textContent = state.ready[ticket.seat] ? '取消准备' : '准备下一小局'
+      const pending = match.pendingFoul
+      const deciding = !!pending && pending.decider === ticket.seat
+      const inResnooker = match.inResnooker && myTurn
+      const live = state.phase === 'playing' && !playback && !detached && match.roundWinner === null
+      ui('duel-decision').hidden = !live || (!pending && !inResnooker)
+      ui('duel-decision-title').textContent = pending ? deciding ? '对手空杆' : '等待对手选择' : '重解'
+      ui('duel-decision-text').textContent = pending ? deciding ? '保留现有位置继续打，或复位让对手重解。'
+        : '对手可以保留落点，或恢复出杆前的位置。' : '按 F 瞄准重解，也可以放弃并让对手得分。'
+      ui('duel-keep').hidden = ui('duel-reset').hidden = !deciding
+      ui('duel-forfeit').hidden = !!pending || !inResnooker
+
+      const winner = match.winner
+      const turn = myTurn ? '轮到你' : '对手回合'
+      const opening = !match.openingShots ? '' : match.openingShots === 2 ? ' · 先手开局' : ' · 后手开局'
+      const summary = playback ? '回放本杆'
+        : state.phase === 'finished' && winner !== null ? looks[winner].name + '获胜'
         : state.phase === 'abandoned' ? '对局结束，席位已离开'
         : state.phase === 'lobby' ? (state.present.every(Boolean) ? '双方准备后开始' : '等待对手加入')
-        : playback ? '回放本杆' : !state.connected.every(Boolean) ? '等待对手重连'
-        : state.aiming === other(ticket.seat) ? '对手瞄准中' : turn
+        : state.phase === 'rps' ? '猜拳定先手' : detached ? '等待对手重连'
+        : finishedPoint ? looks[match.roundWinner!].name + '赢下本局'
+        : pending ? deciding ? '由你选择是否复位' : '等待对手选择是否复位'
+        : state.aiming === other(ticket.seat) ? '对手瞄准中'
+        : turn + opening
       ui('turn').textContent = '你是' + looks[ticket.seat].name + ' · ' + summary
       ui('duel-seats').replaceChildren(...DUEL_NAMES.map((_, seat) => {
         const line = document.createElement('span')
@@ -495,18 +542,21 @@ function start(solveShot: typeof SolveShot) {
         else line.textContent = '等待玩家'
         return line
       }))
-      readyButton.hidden = state.phase === 'playing' || state.phase === 'abandoned'
       readyButton.disabled = !!playback || !room.connected
       readyButton.textContent = state.ready[ticket.seat] ? '取消准备' : state.phase === 'finished' ? '再来一局' : '准备'
-      if (!message && state.match.verdict && !playback) {
-        message = verdicts[state.match.verdict]
+      if (!message && match.verdict && !playback && state.phase === 'playing') {
+        const award = match.award
+        message = verdicts[match.verdict] || ''
+        if (award) message += ' · ' + looks[award.player].name + ' +' + award.points + ' 分'
+        else if (match.openingShots > 0 && match.verdict !== 'clean') message += ' · 复位重弹，不扣分'
       }
     }
     if (message) showStatus(message)
     else if (!ticket) showStatus('创建房间，或输入朋友分享的房间号。')
     else if (!room.connected) showStatus('正在恢复席位…')
     else if (playback) showStatus('播放本杆…')
-    else if (!room.pending) showStatus(state?.phase === 'playing' ? '按 F 瞄准。' :
+    else if (!room.pending) showStatus(state?.phase === 'rps' ? '双方出拳后进入球桌。' :
+      state?.phase === 'playing' ? '按 F 瞄准。' :
       state?.phase === 'abandoned' ? '对局结束，席位已离开。' :
       state?.phase === 'finished' && state.match.winner !== null ? looks[state.match.winner].name + '获胜' :
       state?.present.every(Boolean) ? '双方准备后开始' : '等待对手加入')
@@ -567,6 +617,7 @@ function start(solveShot: typeof SolveShot) {
     ui('room-entry').hidden = mode !== 'room'
     ui('match-room-tools').hidden = !online()
     ui('match-rematch').hidden = true
+    ui('duel-decision').hidden = ui('duel-next-round').hidden = true
     ui('fixed-control').hidden = resetButton.hidden = mode !== 'practice'
     ui('boss-panel').hidden = ui('boss-turn').hidden = !inBoss()
     ui('boss-entry').hidden = !inBoss()
@@ -677,6 +728,15 @@ function start(solveShot: typeof SolveShot) {
     room.join(roomCode.value, profile.value)
   })
   readyButton.addEventListener('click', () => room.ready())
+  ui<HTMLSelectElement>('duel-best-of').addEventListener('change', event => {
+    const count = Number((event.currentTarget as HTMLSelectElement).value)
+    if (validBestOf(count)) room.bestOf(count)
+  })
+  for (const choice of ['rock', 'paper', 'scissors'] as const) ui('rps-' + choice).addEventListener('click', () => room.rps(choice))
+  ui('duel-next-round').addEventListener('click', () => room.ready())
+  ui('duel-keep').addEventListener('click', () => room.foulDecision('keep'))
+  ui('duel-reset').addEventListener('click', () => room.foulDecision('reset'))
+  ui('duel-forfeit').addEventListener('click', () => room.forfeitResnooker())
   ui('leave-room').addEventListener('click', () => selectMode('room', undefined, true))
   ui('copy-invite').addEventListener('click', async () => {
     const url = new URL(location.pathname, location.origin)

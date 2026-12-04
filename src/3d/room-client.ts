@@ -1,3 +1,4 @@
+import type { BestOf, FoulDecision, RpsChoice } from '../../shared/3d/rules'
 import type { PlayerProfile } from '../../shared/3d/profile'
 import type { ClientMessage, ReplayRecord, RoomMessage, RoomSnapshot } from '../../shared/3d/protocol'
 import type { DemonSeat } from '../../shared/3d/demon'
@@ -73,6 +74,14 @@ export class RoomClient<
   }
 
   ready() { this.send({ type: 'ready_3d' }) }
+  bestOf(bestOf: BestOf) { this.send({ type: 'best_of_3d', bestOf }) }
+  rps(choice: RpsChoice) { this.send({ type: 'rps_3d', choice }) }
+  foulDecision(decision: FoulDecision) {
+    if (this.state) this.send({ type: 'foul_decision_3d', turnId: this.state.match.turnId, decision })
+  }
+  forfeitResnooker() {
+    if (this.state) this.send({ type: 'forfeit_resnooker_3d', turnId: this.state.match.turnId })
+  }
 
   aim(active: boolean) {
     if (this.state) this.send({ type: 'aim_3d', turnId: this.state.match.turnId, active })

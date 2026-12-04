@@ -138,6 +138,7 @@ export class GameScene {
     makeCap({ name: '', color: 'teal', icon: 'dot' }), makeCap({ name: '', color: 'amber', icon: 'bars' }),
     makeCap({ name: '', color: 'blue', icon: 'triangle' }), makeCap({ name: '', color: 'violet', icon: 'diamond' }),
   ]
+  private readonly capColors: number[] = [CAP_COLORS.teal.shell, CAP_COLORS.amber.shell, CAP_COLORS.blue.shell, CAP_COLORS.violet.shell]
   private readonly box = new T.Group()
   private readonly boxHollow = new T.Mesh(
     new T.CylinderGeometry(BOX_RADIUS, BOX_RADIUS, 1, 64, 1, true),
@@ -262,7 +263,10 @@ export class GameScene {
   }
 
   setCapLooks(looks: readonly SeatLook[]) {
-    looks.forEach((look, i) => this.caps[i]?.setLook(look))
+    looks.forEach((look, i) => {
+      this.caps[i]?.setLook(look)
+      this.capColors[i] = CAP_COLORS[look.color].shell
+    })
   }
 
   showTable(table: readonly Pose[]) {
@@ -341,7 +345,7 @@ export class GameScene {
     const hit = result.events.find(event => ['caps', 'box', 'wall'].includes(event.kind))
     if (hit) addRing(hit.point, 0.015, 0xfff4cc)
     for (let i = 0; i < result.final.length; i++) {
-      if (!result.out[i]) addRing(result.final[i].position, CAP.radius + 0.004, i ? 0xb54b30 : 0x286257)
+      if (!result.out[i]) addRing(result.final[i].position, CAP.radius + 0.004, this.capColors[i])
     }
   }
 }

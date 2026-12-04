@@ -249,3 +249,21 @@ footer { bottom: var(--bottom); left: var(--left); margin: 0; color: #e1e8e1; te
   #app:has(#room-entry:not([hidden])) .activity-feed { top: calc(var(--top) + 110px); }
   #boss-panel .description { overflow-wrap: anywhere; }
 }
+
+.duel-format { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: center; font-size: 12px; margin: 7px 0; }
+.duel-rps { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 9px; }
+.rps-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+#duel-next-round { margin-top: 5px; }
+#duel-decision { width: min(228px, 51vw); left: var(--left); top: calc(var(--top) + 52px); font-size: 12px; }
+.decision-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+#duel-round { margin: 3px 0 0; }
+#duel-round:empty { display: none; }
+@media (max-width: 625px) {
+  #duel-decision { top: calc(var(--top) + 100px); }
+  #app:has(#duel-decision:not([hidden])) .activity-feed { top: auto; bottom: calc(var(--bottom) + 191px); }
+}
+
+#duel-rules { color: var(--muted); font-size: 12px; line-height: 1.45; margin-top: 10px; }
+#duel-rules summary { cursor: pointer; }
+#duel-rules ul { margin: 6px 0; padding-inline-start: 17px; }
+#duel-rules li + li { margin-top: 3px; }
