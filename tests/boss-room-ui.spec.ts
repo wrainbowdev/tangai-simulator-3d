@@ -32,6 +32,7 @@ test('four browser clients can arrange seats, confirm placement and watch the sa
     await warrior2.getByRole('button', { name: '勇士 2 前移' }).click()
     await expect(warrior2.locator('#boss-you')).toHaveText('你的身份：勇士 1')
     await expect(host.locator('#boss-you')).toHaveText('你的身份：勇士 2')
+    for (const view of views) await expect(view.locator('#stage')).toBeHidden()
     for (const view of views) await view.locator('#boss-ready').click()
     await expect(demon.locator('#boss-confirm')).toBeVisible()
     await expect(host.locator('#boss-confirm')).toBeHidden()
@@ -48,8 +49,9 @@ test('four browser clients can arrange seats, confirm placement and watch the sa
     await expect(warrior2.locator('#aim')).toBeEnabled()
     await expect(demon.locator('#aim')).toBeDisabled()
     await warrior2.reload()
+    await expect(warrior2.locator('#stage')).toBeVisible({ timeout: 15_000 })
     await expect(warrior2.locator('#boss-role')).toHaveText('勇士 1 · 1 弹', { timeout: 20_000 })
-    await expect(warrior2.locator('#aim')).toBeEnabled()
+    await expect(warrior2.locator('#aim')).toBeEnabled({ timeout: 15_000 })
     expect(errors).toEqual([])
   } finally {
     await Promise.all(contexts.map(context => context.close()))

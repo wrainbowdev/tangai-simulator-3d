@@ -12,6 +12,7 @@ const step = Math.PI / 180
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max))
 
 type Controls = {
+  active: () => boolean
   enter: () => void
   exit: () => void
   reset: () => void
@@ -72,6 +73,10 @@ export class GameInput {
 
   private bindHold(button: HTMLButtonElement, down: (source: string, at: number) => void,
     up: (source: string, at: number, cancelled: boolean) => void) {
+    const blockNativeSelection = (event: Event) => event.preventDefault()
+    for (const type of ['contextmenu', 'selectstart', 'dragstart']) {
+      button.addEventListener(type, blockNativeSelection)
+    }
     button.addEventListener('pointerdown', event => {
       if (event.button !== 0) return
       event.preventDefault()
@@ -85,6 +90,7 @@ export class GameInput {
   }
 
   private keyDown(event: KeyboardEvent) {
+    if (!this.controls.active()) return
     if (event.code.startsWith('Shift')) this.shifts.add(event.code)
     const target = event.target as HTMLElement
     if (target.closest('input:not([type]), input[type="text"], select, textarea, [contenteditable="true"]')) return

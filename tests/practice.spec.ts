@@ -22,6 +22,7 @@ test('observation orbit, camera stability, focus cancellation and repeatable pra
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   await page.goto('/?debug')
+  await page.locator('#enter-practice').click()
   const stage = page.locator('#stage')
   await expect(stage).toHaveAttribute('data-room-version', '0')
   const initial = await data(stage, 'camera')
@@ -101,6 +102,7 @@ test('observation orbit, camera stability, focus cancellation and repeatable pra
 
 test('a sustained Space hold crosses the peak, descends, rises again and releases at the event time', async ({ page }) => {
   await page.goto('/?debug')
+  await page.locator('#enter-practice').click()
   const stage = page.locator('#stage')
   await aim(page)
   await stage.evaluate(element => {
@@ -128,6 +130,7 @@ test('a sustained Space hold crosses the peak, descends, rises again and release
 
 test('the fixed-power control distinguishes near-full power from a true full-power rebound', async ({ page }) => {
   await page.goto('/?debug')
+  await page.locator('#enter-practice').click()
   const stage = page.locator('#stage')
   await expect(stage).toHaveAttribute('data-room-version', '0')
   await page.locator('#fixed').check()
@@ -154,6 +157,7 @@ test('the fixed-power control distinguishes near-full power from a true full-pow
 
 test('tall rails fade during rear orbit and close aim without raising the camera', async ({ page }, testInfo) => {
   await page.goto('/?debug')
+  await page.locator('#enter-practice').click()
   const stage = page.locator('#stage')
   await expect(stage).toHaveAttribute('data-room-version', '0')
   expect((await data(stage, 'rails'))[0]).toBe(1)
@@ -185,6 +189,7 @@ test('390×844 touch viewport separates orbit from aiming and keeps strike in fr
   try {
     const page = await context.newPage()
     await page.goto('/?debug')
+    await page.locator('#enter-practice').tap()
     const stage = page.locator('#stage')
     await page.locator('#scenario').selectOption('1')
     const camera = await data(stage, 'camera')
@@ -228,6 +233,7 @@ test('390×844 touch viewport separates orbit from aiming and keeps strike in fr
 
 test('desktop canvas fills the viewport while the HUD leaves the play area interactive', async ({ page }, testInfo) => {
   await page.goto('/?debug')
+  await page.locator('#enter-practice').click()
   const stage = page.locator('#stage')
   await expect(stage).toHaveAttribute('data-room-version', '0')
   const bounds = await stage.locator('canvas').boundingBox()

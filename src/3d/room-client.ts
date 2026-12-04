@@ -1,3 +1,4 @@
+import type { PlayerProfile } from '../../shared/3d/profile'
 import type { ClientMessage, ReplayRecord, RoomMessage, RoomSnapshot } from '../../shared/3d/protocol'
 import type { DemonSeat } from '../../shared/3d/demon'
 import type { DemonReplayRecord, DemonRoomAction, DemonRoomSnapshot, Four } from '../../shared/3d/demon-protocol'
@@ -43,7 +44,7 @@ export class RoomClient<
   constructor(private readonly callbacks: Callbacks<State, Replay>, private readonly mode: 'duel' | 'demon' = 'duel') {}
   private get ticketKey() { return this.mode === 'demon' ? 'tgs3d-demon-seat' : 'tgs3d-seat' }
 
-  open(invite?: string) {
+  open(invite?: string, profile?: PlayerProfile) {
     this.active = true
     try {
       const saved = sessionStorage.getItem(this.ticketKey)
@@ -51,12 +52,15 @@ export class RoomClient<
       if (ticket && (!invite || ticket.code === invite)) this.ticket = ticket
     } catch { /* The current page can still play in memory. */ }
     if (this.ticket) this.connect()
-    else if (invite) this.join(invite)
+    else if (invite) this.join(invite, profile)
     this.callbacks.change()
   }
 
-  create() { this.enter({ type: 'create_3d' }) }
-  join(code: string) { this.enter({ type: 'join_3d', code: code.trim().toUpperCase() }) }
+  create(profile?: PlayerProfile) { this.enter({ type: 'create_3d', profile }) }
+  join(code: string, profile?: PlayerProfile) { this.enter({ type: 'join_3d', code: code.trim().toUpperCase(), profile }) }
+  profile(profile: PlayerProfile) {
+    if (this.ticket) this.send({ type: 'profile_3d', profile })
+  }
 
   leave() {
     this.active = false

@@ -85,8 +85,8 @@ test('two independent sessions reconnect through authoritative shots and finish 
     await expect(host.locator('#active-room')).toHaveText(/^[A-Z0-9]{6}$/)
     const code = (await host.locator('#active-room').textContent())!
     await guest.goto('/?debug&room=' + code)
-    await expect(guest.locator('#stage')).toHaveAttribute('data-room-version', /\d+/, { timeout: 20_000 })
-    await expect(guest.locator('#turn')).toContainText('你是橙盖')
+    await expect(guest.locator('#duel-seats')).toContainText('橙盖（你）', { timeout: 20_000 })
+    await expect(host.locator('#stage')).toBeHidden()
     await host.getByRole('button', { name: '准备', exact: true }).click()
     await guest.getByRole('button', { name: '准备', exact: true }).click()
     await expect(host.locator('#turn')).toContainText('轮到你')
@@ -176,9 +176,10 @@ test('two independent sessions reconnect through authoritative shots and finish 
     await expect(guest.locator('#turn')).toHaveText(/你是橙盖 · .*获胜/)
     expect(await score(guest)).toEqual(await score(host))
     expect(Math.max(...await score(host))).toBeGreaterThanOrEqual(21)
-    await expect(host.getByRole('button', { name: '再来一局' })).toBeEnabled()
-    await host.getByRole('button', { name: '再来一局' }).click()
-    await guest.getByRole('button', { name: '再来一局' }).click()
+    for (const player of [host, guest]) {
+      await player.locator('#match-rematch').click()
+      await player.getByRole('button', { name: '再来一局', exact: true }).click()
+    }
     await expect(guest.locator('#turn')).toContainText('轮到你')
     expect(await score(guest)).toEqual([0, 0])
     expect(await score(host)).toEqual([0, 0])

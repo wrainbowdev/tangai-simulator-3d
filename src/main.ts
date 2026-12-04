@@ -7,6 +7,8 @@ import { sampleReplay } from './3d/replay'
 import { DemonRoomClient, RoomClient } from './3d/room-client'
 import { GameScene } from './3d/scene'
 import { mountUI } from './3d/ui'
+import { appendSeatName, mountProfile, paintBadge } from './3d/profile'
+import { seatLooks } from '../shared/3d/profile'
 import type { solveShot as SolveShot } from '../shared/3d/physics'
 import {
   DEMON_BOARD, DEMON_NAMES, DEMON_SEATS, demonFormation, newDemon, placeDemonRevival, placeDemonStart,
@@ -55,7 +57,7 @@ const verdicts: Record<Verdict, string> = {
   'self-out': '本方出界，犯规', 'both-out': '双方出界，犯规',
   'opening-knockout': '首轮禁杀，犯规', knockout: '击落得分',
 }
-const seatName = (seat: Player) => seat === 0 ? '绿盖' : '橙盖'
+const DUEL_NAMES = ['绿盖', '橙盖'] as const
 const debug = import.meta.env.DEV && new URLSearchParams(location.search).has('debug')
 
 try {
@@ -73,6 +75,9 @@ function start(solveShot: typeof SolveShot) {
   let board: Board = practice[0]
   let mode: 'practice' | 'room' | 'boss' | 'boss-room' = 'practice'
   const inBoss = () => mode === 'boss' || mode === 'boss-room'
+  const online = () => mode === 'room' || mode === 'boss-room'
+  let playing = false
+  let frame = 0
   let replayVersion = 0
   let practiceNeedsReset = false
   let roomTurn: number | undefined
@@ -85,18 +90,74 @@ function start(solveShot: typeof SolveShot) {
   let previous = performance.now()
   const room = new RoomClient({ sync: syncRoom, change: refreshRoom })
   const demonRoom = new DemonRoomClient({ sync: syncBossRoom, change: refreshBossRoom })
+  const profile = mountProfile(root, value => {
+    if (mode === 'room') room.profile(value)
+    if (mode === 'boss-room') demonRoom.profile(value)
+    refreshLooks()
+  })
+  let looks = seatLooks([profile.value], DUEL_NAMES)
+
+  function refreshLooks() {
+    looks = mode === 'room' ? seatLooks(room.state?.profiles ?? [room.ticket?.seat === 1 ? null : profile.value,
+      room.ticket?.seat === 1 ? profile.value : null], DUEL_NAMES)
+      : mode === 'boss-room' && demonRoom.state
+        ? (() => {
+          const state = demonRoom.state
+          const bySeat = seatLooks(state.profiles ?? [], state.roleBySeat.map(role => DEMON_NAMES[role]))
+          return DEMON_SEATS.map(role => bySeat[state.roleBySeat.indexOf(role)])
+        })()
+        : seatLooks([profile.value], inBoss() ? DEMON_NAMES : DUEL_NAMES)
+    graphics.setCapLooks(looks)
+    for (const seat of [0, 1]) {
+      const tag = ui('cap-tag-' + seat)
+      tag.replaceChildren()
+      appendSeatName(tag, looks[seat])
+      paintBadge(ui('score-glyph-' + seat), looks[seat])
+    }
+  }
+
+  function setScreen(next: boolean) {
+    if (playing === next) return
+    playing = next
+    ui('back-to-lobby').hidden = !next
+    ui('lounge').hidden = next
+    ui('match-screen').hidden = !next
+    input.cancel()
+    if (next) {
+      refreshLooks()
+      previous = performance.now()
+      stage.focus({ preventScroll: true })
+      if (!frame) frame = requestAnimationFrame(tick)
+    } else {
+      cancelAnimationFrame(frame)
+      frame = 0
+      camera.setMode('observe')
+    }
+  }
+
+  function showOnlineActions(code?: string, finished = false) {
+    ui('match-room-tools').hidden = !code
+    ui('match-room-code').textContent = code ?? ''
+    ui('match-rematch').hidden = !finished
+  }
+
+  function showStatus(message = '') {
+    status.textContent = message
+    ui('lobby-status').textContent = message
+  }
   let bossReplayVersion = 0
 
   function localBossRole() {
     return demonRoom.ticket ? demonRoom.state?.roleBySeat[demonRoom.ticket.seat] : undefined
   }
   function canPlaceBoss() {
-    if (playback) return false
+    if (!playing || playback) return false
     return mode === 'boss' || (mode === 'boss-room' && demonRoom.state?.phase === 'playing' &&
       demonRoom.connected && localBossRole() === 0 && demonRoom.state.connected.every(Boolean))
   }
 
   const input = new GameInput({
+    active: () => playing,
     enter: enterAim,
     exit: exitAim,
     reset: resetPractice,
@@ -108,7 +169,7 @@ function start(solveShot: typeof SolveShot) {
   }, stage, root)
 
   function mayAim() {
-    if (playback) return false
+    if (!playing || playback) return false
     if (mode === 'practice') return !practiceNeedsReset
     if (mode === 'boss') return boss.phase === 'playing'
     if (mode === 'boss-room') return boss.phase === 'playing' && demonRoom.state?.phase === 'playing' &&
@@ -214,7 +275,7 @@ function start(solveShot: typeof SolveShot) {
     else if (mode === 'boss') refreshBoss(bossAfter)
     else refreshRoom()
     const firstHit = result.events.find(event => event.kind === 'caps' || event.kind === 'wall' || event.kind === 'box')
-    const out = result.out.map((value, index) => value ? (index ? '橙盖出界' : '绿盖出界') : '').filter(Boolean)
+    const out = result.out.map((value, index) => value ? looks[index].name + '出界' : '').filter(Boolean)
     if (mode === 'practice') {
       status.textContent = out.length ? out.join(' · ') + '，按 R 复位。' : result.settled ? '本杆已结束。' : '已达到单杆解算时限。'
     }
@@ -238,7 +299,7 @@ function start(solveShot: typeof SolveShot) {
       input.aim = { yaw: next.revival === 'warrior' || !target ? 0 : yawToward(from, target),
         pitch: 0, offset: 0, power: SHOT.minPower }
     }
-    const activeSession = mode === 'boss' || demonRoom.state?.phase === 'playing'
+    const activeSession = playing && (mode === 'boss' || demonRoom.state?.phase === 'playing')
     camera.placement = !playback && activeSession && (boss.phase === 'setup' || boss.phase === 'revive-place')
     ui('boss-setup').hidden = !canPlaceBoss() || boss.phase !== 'setup'
     ui('boss-revive').hidden = !canPlaceBoss() || boss.phase !== 'revive-place'
@@ -246,20 +307,25 @@ function start(solveShot: typeof SolveShot) {
     ui('boss-role').textContent = playback ? '击打回放' : boss.phase === 'finished' ? (boss.winner === 'demon' ? '魔王获胜' : '勇士获胜')
       : boss.phase === 'setup' ? '开局布阵'
       : boss.phase === 'revive-place' ? '魔王选落点'
-      : DEMON_NAMES[boss.active] + ' · ' + boss.shotsRemaining + ' 弹'
-    ui('boss-lives').innerHTML = DEMON_SEATS.map(i => {
-      const s = i === 0 ? '● ' + boss.lives + ' 命' : (i === 1 ? 'Ⅱ ' : i === 2 ? '▲ ' : '◆ ') + '勇' + i +
-        (boss.reviveAt[i] !== null ? ' / 第' + boss.reviveAt[i] + '轮复活' : '')
-      return '<span class="' + (boss.alive[i] ? 'up' : 'down') + '">' + s + '</span>'
-    }).join('')
+      : (looks[boss.active].name === DEMON_NAMES[boss.active] ? DEMON_NAMES[boss.active] : DEMON_NAMES[boss.active] + ' · ' + looks[boss.active].name) + ' · ' + boss.shotsRemaining + ' 弹'
+    ui('boss-lives').replaceChildren(...DEMON_SEATS.map(i => {
+      const badge = document.createElement('span')
+      badge.className = boss.alive[i] ? 'up' : 'down'
+      appendSeatName(badge, { ...looks[i], name: i === 0 ? '命 ' + boss.lives : '勇' + i },
+        boss.reviveAt[i] !== null ? ' / 第' + boss.reviveAt[i] + '回合' : '')
+      return badge
+    }))
     status.textContent = boss.message
   }
 
   function refreshBossRoom(message?: string) {
     if (mode !== 'boss-room') return
-    refreshBoss()
     const ticket = demonRoom.ticket
     const state = demonRoom.state
+    if (state?.phase === 'playing' && ticket) setScreen(true)
+    else if (!ticket && playing) setScreen(false)
+    showOnlineActions(ticket?.code, state?.phase === 'finished' && !playback)
+    refreshBoss()
     ui('boss-lobby').hidden = !!ticket
     ui('boss-room-game').hidden = !ticket
     if (ticket) ui('boss-active-room').textContent = ticket.code
@@ -270,14 +336,24 @@ function start(solveShot: typeof SolveShot) {
     const role = localBossRole()
     const seats = ui('boss-seats')
     if (state) {
-      seats.textContent = state.roleBySeat.map((role, seat) =>
-        (state.present[seat] ? DEMON_NAMES[role] + (seat === localSeat ? '（你）' : '') +
-          (state.connected[seat] ? state.ready[seat] ? ' ✓' : '' : ' 断线') : '空位 ' + (seat + 1))).join(' · ')
+      seats.replaceChildren(...state.roleBySeat.map((role, seat) => {
+        const line = document.createElement('span')
+        if (state.present[seat]) {
+          const current = looks[role]
+          appendSeatName(line, current, (current.name === DEMON_NAMES[role] ? '' : ' · ' + DEMON_NAMES[role]) +
+            (seat === localSeat ? '（你）' : '') + (state.connected[seat] ? state.ready[seat] ? ' ✓' : '' : ' 离线'))
+        } else line.textContent = '空位 ' + (seat + 1)
+        return line
+      }))
       ready.textContent = localSeat !== undefined && state.ready[localSeat] ? '取消准备' :
         state.phase === 'finished' ? '再来一局' : '准备'
       const picker = ui<HTMLSelectElement>('boss-demon-seat')
       picker.value = String(state.roleBySeat.indexOf(0))
-      DEMON_SEATS.forEach(i => { picker.options[i].disabled = !state.present[i] })
+      DEMON_SEATS.forEach(i => {
+        const option = picker.options[i]
+        option.disabled = !state.present[i]
+        option.textContent = '席位 ' + (i + 1) + (state.present[i] && state.profiles?.[i]?.name ? ' · ' + state.profiles[i]!.name : '')
+      })
     } else seats.textContent = ''
     const idle = state?.phase === 'lobby' || state?.phase === 'finished'
     const host = state?.present.findIndex(Boolean)
@@ -298,7 +374,7 @@ function start(solveShot: typeof SolveShot) {
         '<button type="button" data-order="' + i + '" data-step="1" aria-label="勇士 ' + (i + 1) + ' 后移"' +
         (i === warriorOrder.length - 1 ? ' disabled' : '') + '>↓</button></div>').join('')
     }
-    ui('boss-you').textContent = role === undefined ? '' : '你的身份：' + DEMON_NAMES[role]
+    ui('boss-you').textContent = ui('boss-match-you').textContent = role === undefined ? '' : '你的身份：' + DEMON_NAMES[role]
     if (role !== undefined && state?.phase === 'lobby') ui('boss-role').textContent = DEMON_NAMES[role] + '（你）'
     if (state?.phase === 'abandoned') { ui('boss-role').textContent = '对局结束'; camera.placement = false }
     if (message) status.textContent = message
@@ -313,12 +389,14 @@ function start(solveShot: typeof SolveShot) {
       status.textContent = DEMON_NAMES[state.aiming] + '瞄准中…'
     else if ((boss.phase === 'setup' || boss.phase === 'revive-place') && role !== 0)
       status.textContent = boss.phase === 'setup' ? '等待魔王摆棋。' : '等待魔王选择复活点。'
+    ui('lobby-status').textContent = status.textContent
     if (!playback && !demonRoom.pending && camera.mode === 'replay') camera.setMode('observe')
     if (camera.mode === 'aim' && !mayAim()) { input.cancel(); camera.setMode('observe') }
   }
 
   function syncBossRoom(state: DemonRoomSnapshot, replay: DemonReplayRecord | undefined, elapsed: number) {
     if (mode !== 'boss-room') return
+    refreshLooks()
     if (boss.turnId !== state.match.turnId || boss.phase !== state.match.phase || boss.bigRound !== state.match.bigRound) {
       if (state.match.phase === 'setup') formationDraft = state.match.table
       refreshBoss(state.match)
@@ -343,7 +421,7 @@ function start(solveShot: typeof SolveShot) {
     graphics.setBoxHeight(DEMON_BOARD.boxHeight)
     camera.setMode('observe')
     refreshBoss(next)
-    stage.focus({ preventScroll: true })
+    if (playing) stage.focus({ preventScroll: true })
   }
 
   function reviveAt(x: number, z: number) {
@@ -389,6 +467,9 @@ function start(solveShot: typeof SolveShot) {
     if (mode !== 'room') return
     const state = room.state
     const ticket = room.ticket
+    if (state?.phase === 'playing' && ticket) setScreen(true)
+    else if (!ticket && playing) setScreen(false)
+    showOnlineActions(ticket?.code, state?.phase === 'finished' && !playback)
     if (!room.connected && camera.mode === 'aim') {
       input.cancel()
       camera.setMode('observe')
@@ -401,12 +482,19 @@ function start(solveShot: typeof SolveShot) {
       ui('score-orange').textContent = String(state.match.score[1])
       const winner = state.match.winner
       const turn = state.match.turn === ticket.seat ? '轮到你' : '对手回合'
-      const summary = state.phase === 'finished' && winner !== null ? seatName(winner) + '获胜'
+      const summary = state.phase === 'finished' && winner !== null ? looks[winner].name + '获胜'
         : state.phase === 'abandoned' ? '对局结束，席位已离开'
         : state.phase === 'lobby' ? (state.present.every(Boolean) ? '双方准备后开始' : '等待对手加入')
         : playback ? '回放本杆' : !state.connected.every(Boolean) ? '等待对手重连'
         : state.aiming === other(ticket.seat) ? '对手瞄准中' : turn
-      ui('turn').textContent = '你是' + seatName(ticket.seat) + ' · ' + summary
+      ui('turn').textContent = '你是' + looks[ticket.seat].name + ' · ' + summary
+      ui('duel-seats').replaceChildren(...DUEL_NAMES.map((_, seat) => {
+        const line = document.createElement('span')
+        if (state.present[seat]) appendSeatName(line, looks[seat],
+          (seat === ticket.seat ? '（你）' : '') + (state.connected[seat] ? state.ready[seat] ? ' ✓' : '' : ' 离线'))
+        else line.textContent = '等待玩家'
+        return line
+      }))
       readyButton.hidden = state.phase === 'playing' || state.phase === 'abandoned'
       readyButton.disabled = !!playback || !room.connected
       readyButton.textContent = state.ready[ticket.seat] ? '取消准备' : state.phase === 'finished' ? '再来一局' : '准备'
@@ -414,15 +502,19 @@ function start(solveShot: typeof SolveShot) {
         message = verdicts[state.match.verdict]
       }
     }
-    if (message) status.textContent = message
-    else if (!ticket) status.textContent = '创建或加入本机私人房间。'
-    else if (!room.connected) status.textContent = '正在恢复席位…'
-    else if (playback) status.textContent = '播放本杆…'
-    else if (!room.pending) status.textContent = state?.phase === 'playing' ? '按 F 瞄准。' : ''
+    if (message) showStatus(message)
+    else if (!ticket) showStatus('创建房间，或输入朋友分享的房间号。')
+    else if (!room.connected) showStatus('正在恢复席位…')
+    else if (playback) showStatus('播放本杆…')
+    else if (!room.pending) showStatus(state?.phase === 'playing' ? '按 F 瞄准。' :
+      state?.phase === 'abandoned' ? '对局结束，席位已离开。' :
+      state?.phase === 'finished' && state.match.winner !== null ? looks[state.match.winner].name + '获胜' :
+      state?.present.every(Boolean) ? '双方准备后开始' : '等待对手加入')
   }
 
   function syncRoom(state: RoomSnapshot, replay: ReplayRecord | undefined, elapsedMs: number) {
     if (mode !== 'room') return
+    refreshLooks()
     const mySeat = room.ticket?.seat
     if (state.match.turnId !== roomTurn) {
       roomTurn = state.match.turnId
@@ -448,64 +540,88 @@ function start(solveShot: typeof SolveShot) {
     refreshRoom()
   }
 
-  function selectMode(next: typeof mode, invite?: string) {
-    if (next === mode) return
+  function selectMode(next: typeof mode, invite?: string, force = false) {
+    if (next === mode && !force && !invite) return
+    const old = mode
+    mode = next
+    setScreen(false)
     input.cancel()
     playback = undefined
     last = undefined
     camera.setMode('observe')
+    camera.placement = false
     report.textContent = ''
     graphics.showHistory()
-    if (mode === 'boss-room' && next !== 'boss-room') { demonRoom.leave(); bossReplayVersion = 0 }
-    mode = next
+    if (old === 'boss-room') { demonRoom.leave(); bossReplayVersion = 0 }
+    if (old === 'room') { room.leave(); replayVersion = 0; roomTurn = undefined }
+    if (!invite && (old === 'room' || old === 'boss-room')) {
+      const url = new URL(location.href)
+      url.searchParams.delete('room')
+      url.searchParams.delete('mode')
+      history.replaceState(null, '', url)
+    }
     practiceMode.setAttribute('aria-pressed', String(next === 'practice'))
     roomMode.setAttribute('aria-pressed', String(next === 'room'))
-    ui('practice-panel').hidden = mode !== 'practice'
-    ui('room-panel').hidden = mode !== 'room'
-    ui('fixed-control').hidden = resetButton.hidden = mode !== 'practice'
-    camera.placement = false
     bossMode.setAttribute('aria-pressed', String(inBoss()))
+    ui('practice-panel').hidden = ui('practice-entry').hidden = mode !== 'practice'
+    ui('room-entry').hidden = mode !== 'room'
+    ui('match-room-tools').hidden = !online()
+    ui('match-rematch').hidden = true
+    ui('fixed-control').hidden = resetButton.hidden = mode !== 'practice'
     ui('boss-panel').hidden = ui('boss-turn').hidden = !inBoss()
-    ui('boss-you').hidden = mode !== 'boss-room'
+    ui('boss-entry').hidden = !inBoss()
+    ui('boss-match-you').hidden = mode !== 'boss-room'
     ui('boss-room-panel').hidden = mode !== 'boss-room'
-    ui('boss-local-actions').hidden = mode !== 'boss'
+    ui('boss-local-entry').hidden = ui('boss-local-actions').hidden = mode !== 'boss'
     ui('boss-pass-play').setAttribute('aria-pressed', String(mode === 'boss'))
     ui('boss-online-play').setAttribute('aria-pressed', String(mode === 'boss-room'))
+    refreshLooks()
+    showStatus()
     if (mode === 'room') {
       board = matchBoard
       table = board.initial
       graphics.setBoxHeight(board.boxHeight)
       input.fixedPower = undefined
-      room.open(invite)
+      room.open(invite, profile.value)
+    } else if (inBoss()) {
+      input.fixedPower = undefined
+      startBoss()
+      if (mode === 'boss-room') demonRoom.open(invite, profile.value)
     } else {
-      room.leave()
-      replayVersion = 0
-      roomTurn = undefined
-      const url = new URL(location.href)
-      if (!invite) {
-        url.searchParams.delete('room')
-        url.searchParams.delete('mode')
-        history.replaceState(null, '', url)
-      }
-      if (inBoss()) {
-        input.fixedPower = undefined
-        startBoss()
-        if (mode === 'boss-room') demonRoom.open(invite)
-      } else {
-        updateFixed()
-        loadPractice(Number(scenario.value))
-      }
+      updateFixed()
+      loadPractice(Number(scenario.value))
     }
   }
 
+  ui('enter-practice').addEventListener('click', () => {
+    setScreen(true)
+    loadPractice(Number(scenario.value))
+  })
+  ui('enter-boss').addEventListener('click', () => {
+    setScreen(true)
+    startBoss()
+  })
+  ui('back-to-lobby').addEventListener('click', () => {
+    // Returning mid-game leaves the online seat. Rematch keeps the seat and reopens the room lobby.
+    if (online() && (mode === 'room' ? room.state : demonRoom.state)?.phase === 'playing' &&
+      !window.confirm('离开会结束当前联机对局。返回大厅？')) return
+    selectMode(mode, undefined, true)
+    const modeButton = inBoss() ? bossMode : mode === 'room' ? roomMode : practiceMode
+    modeButton.focus()
+  })
+  ui('match-rematch').addEventListener('click', () => {
+    setScreen(false)
+    if (mode === 'room') { refreshRoom(); readyButton.focus() }
+    else { refreshBossRoom(); ui('boss-ready').focus() }
+  })
   bossMode.addEventListener('click', () => { if (!inBoss()) selectMode('boss') })
   ui('boss-reset').addEventListener('click', startBoss)
   ui('boss-pass-play').addEventListener('click', () => selectMode('boss'))
   ui('boss-online-play').addEventListener('click', () => selectMode('boss-room'))
-  ui('boss-create').addEventListener('click', () => demonRoom.create())
+  ui('boss-create').addEventListener('click', () => demonRoom.create(profile.value))
   ui('boss-join').addEventListener('submit', event => {
     event.preventDefault()
-    demonRoom.join(ui<HTMLInputElement>('boss-room-code').value)
+    demonRoom.join(ui<HTMLInputElement>('boss-room-code').value, profile.value)
   })
   ui('boss-ready').addEventListener('click', () => demonRoom.ready())
   ui('boss-demon-seat').addEventListener('change', event => {
@@ -524,7 +640,7 @@ function start(solveShot: typeof SolveShot) {
     order[to] = previous
     demonRoom.setWarriorOrder(order)
   })
-  ui('boss-leave').addEventListener('click', () => { selectMode('boss'); selectMode('boss-room') })
+  ui('boss-leave').addEventListener('click', () => selectMode('boss-room', undefined, true))
   ui('boss-copy').addEventListener('click', async () => {
     const ticket = demonRoom.ticket
     if (!ticket) return
@@ -555,16 +671,13 @@ function start(solveShot: typeof SolveShot) {
   ui('boss-revive-default').addEventListener('click', () => reviveAt(0, .18))
   practiceMode.addEventListener('click', () => selectMode('practice'))
   roomMode.addEventListener('click', () => selectMode('room'))
-  ui('create-room').addEventListener('click', () => room.create())
+  ui('create-room').addEventListener('click', () => room.create(profile.value))
   ui('join-room').addEventListener('submit', event => {
     event.preventDefault()
-    room.join(roomCode.value)
+    room.join(roomCode.value, profile.value)
   })
   readyButton.addEventListener('click', () => room.ready())
-  ui('leave-room').addEventListener('click', () => {
-    selectMode('practice')
-    selectMode('room')
-  })
+  ui('leave-room').addEventListener('click', () => selectMode('room', undefined, true))
   ui('copy-invite').addEventListener('click', async () => {
     const url = new URL(location.pathname, location.origin)
     url.searchParams.set('room', room.ticket!.code)
@@ -612,12 +725,15 @@ function start(solveShot: typeof SolveShot) {
   fixedValue.addEventListener('input', updateFixed)
   const size = new ResizeObserver(([box]) => {
     const { width, height } = box.contentRect
+    if (!width || !height) return
     graphics.renderer.setSize(width, height, false)
     camera.resize(width, height)
   })
   size.observe(stage)
 
   loadPractice(0)
+  refreshLooks()
+  showStatus()
   practiceMode.disabled = false
   roomMode.disabled = false
   bossMode.disabled = false
@@ -635,6 +751,7 @@ function start(solveShot: typeof SolveShot) {
 
   let aimButtonMode: string | undefined
   function tick(now: number) {
+    if (!playing) { frame = 0; return }
     const dt = Math.min(0.05, (now - previous) / 1000)
     previous = now
     input.update(now, dt)
@@ -702,7 +819,6 @@ function start(solveShot: typeof SolveShot) {
       stage.dataset.roomVersion = String((mode === 'boss-room' ? demonRoom.state : room.state)?.version ?? 0)
       stage.dataset.turnId = String((mode === 'boss-room' ? demonRoom.state : room.state)?.match.turnId ?? 0)
     }
-    requestAnimationFrame(tick)
+    frame = requestAnimationFrame(tick)
   }
-  requestAnimationFrame(tick)
 }

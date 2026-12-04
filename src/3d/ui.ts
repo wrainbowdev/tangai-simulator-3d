@@ -1,23 +1,20 @@
 export function mountUI(root: HTMLElement) {
   root.innerHTML = `
-    <div class="layout">
-      <section id="stage" class="stage" tabindex="0" aria-label="球桌操作区">
-        <div class="stage-head">
-          <span id="view-label" class="view-label">观察视角</span>
-          <button id="aim" type="button" class="stage-button" disabled>进入瞄准 <kbd>F</kbd></button>
-        </div>
-        <div class="stage-foot" aria-label="棋子标记">
-          <span><i class="player-dot green">●</i> 绿盖</span>
-          <span><i class="player-dot orange">Ⅱ</i> 橙盖</span>
-        </div>
-      </section>
-      <aside class="panel" aria-label="对局信息">
-        <section id="practice-panel">
-          <label for="scenario" class="section-label">练习场景</label>
-          <select id="scenario" disabled></select>
-          <p id="scenario-detail" class="description"></p>
-        </section>
-        <section id="room-panel" hidden>
+    <main id="lounge" class="lounge" aria-label="游戏大厅">
+      <div class="lounge-content">
+        <div class="lounge-title"><span class="section-label">TANGAI SIMULATOR</span><h2>弹盖大厅</h2><p>选好玩法，再上桌。</p></div>
+        <div class="lounge-grid">
+          <section id="mode-card" class="lounge-card" aria-label="选择模式">
+            <nav class="mode-nav" aria-label="游戏模式">
+              <button id="practice-mode" type="button" aria-pressed="true" disabled>练习桌</button>
+              <button id="boss-mode" type="button" aria-pressed="false" disabled>魔王模式</button>
+              <button id="room-mode" type="button" aria-pressed="false" disabled>私人房间</button>
+            </nav>
+            <div id="practice-entry" class="mode-entry">
+              <h2>练习桌</h2><p class="description">单人练习手指发力、瞄准与碰撞。</p>
+              <button id="enter-practice" class="primary" type="button">进入练习</button>
+            </div>
+            <div id="room-entry" class="mode-entry" hidden>
           <div id="lobby">
             <h2>1v1 私人房间</h2>
             <button id="create-room" class="primary" type="button">创建房间</button>
@@ -30,18 +27,18 @@ export function mountUI(root: HTMLElement) {
           <div id="room-game" hidden>
             <div class="room-title"><h2>房间 <span id="active-room"></span></h2>
               <button id="copy-invite" type="button">复制邀请</button></div>
+            <p id="duel-seats" class="seat-list" aria-label="房间席位"></p>
             <button id="ready" class="primary" type="button">准备</button>
             <button id="leave-room" type="button">离开房间</button>
           </div>
-        </section>
-        <section id="boss-panel" aria-label="魔王设置" hidden>
-          <div id="boss-local-actions" class="boss-local-actions">
-            <strong>4 人热座</strong><button id="boss-reset" type="button">新一局</button>
-          </div>
+            </div>
+            <div id="boss-entry" class="mode-entry" hidden>
+              <h2>魔王模式</h2>
           <div class="boss-mode-switch">
             <button id="boss-pass-play" type="button" aria-pressed="true">同屏</button>
             <button id="boss-online-play" type="button" aria-pressed="false">四人联机</button>
           </div>
+          <div id="boss-local-entry"><p class="description">四位玩家共用一台设备，轮流操作同一张桌。</p><button id="enter-boss" class="primary" type="button">进入同屏对局</button></div>
           <div id="boss-room-panel" hidden>
             <div id="boss-lobby">
               <button id="boss-create" class="primary" type="button">创建魔王房</button>
@@ -54,6 +51,7 @@ export function mountUI(root: HTMLElement) {
             <div id="boss-room-game" hidden>
               <div class="room-title"><strong>房间 <span id="boss-active-room"></span></strong>
                 <button id="boss-copy" type="button">复制邀请</button></div>
+              <div id="boss-you" class="description"></div>
               <div id="boss-seats" aria-label="房间席位"></div>
               <div id="boss-seat-options" hidden>
                 <label for="boss-demon-seat" class="section-label">指定魔王</label>
@@ -70,6 +68,46 @@ export function mountUI(root: HTMLElement) {
               <button id="boss-ready" class="primary" type="button">准备</button>
               <button id="boss-leave" type="button">离开房间</button>
             </div>
+          </div>
+            </div>
+            <p id="lobby-status" class="description lobby-status" role="status">正在加载物理引擎…</p>
+          </section>
+          <section class="lounge-card profile-card" aria-label="玩家名片">
+            <div class="profile-head"><span id="profile-preview" aria-hidden="true">●</span><div><h2>玩家名片</h2><p class="description">在本机自动保存。</p></div></div>
+            <label class="profile-field">昵称<input id="profile-name" type="text" placeholder="使用默认昵称" maxlength="32" autocomplete="off"></label>
+            <div class="profile-options">
+              <label class="profile-field">盖子颜色<select id="profile-color"><option value="">自动分配</option></select></label>
+              <label class="profile-field">盖子图标<select id="profile-icon"><option value="">自动分配</option></select></label>
+            </div>
+            <p class="description">联机时队友也能看见。颜色或图标撞车时，房间会自动分配不同的样式。</p>
+          </section>
+        </div>
+      </div>
+    </main>
+    <div id="match-screen" hidden>
+    <div class="layout">
+      <section id="stage" class="stage" tabindex="0" aria-label="球桌操作区">
+        <div class="stage-head">
+          <span id="view-label" class="view-label">观察视角</span>
+          <button id="aim" type="button" class="stage-button" disabled>进入瞄准 <kbd>F</kbd></button>
+        </div>
+        <div class="stage-foot" aria-label="棋子标记">
+          <span id="cap-tag-0"></span><span id="cap-tag-1"></span>
+        </div>
+      </section>
+      <aside class="panel" aria-label="对局信息">
+        <section id="practice-panel">
+          <label for="scenario" class="section-label">练习场景</label>
+          <select id="scenario" disabled></select>
+          <p id="scenario-detail" class="description"></p>
+        </section>
+        <section id="match-room-tools" aria-label="房间操作" hidden>
+          <strong>房间 <span id="match-room-code"></span></strong>
+          <button id="match-rematch" class="primary" type="button" hidden>返回房间再来一局</button>
+        </section>
+        <section id="boss-panel" aria-label="魔王设置" hidden>
+          <div id="boss-local-actions" class="boss-local-actions">
+            <strong>4 人热座</strong><button id="boss-reset" type="button">新一局</button>
           </div>
           <div id="boss-setup" hidden>
             <label for="boss-formation" class="section-label">开局阵形</label>
@@ -116,26 +154,26 @@ export function mountUI(root: HTMLElement) {
     <section id="boss-turn" class="boss-turn" aria-label="魔王对局" hidden>
       <strong id="boss-round"></strong><span id="boss-role"></span>
       <div id="boss-lives" class="boss-lives"></div>
-      <div id="boss-you" hidden></div>
+      <div id="boss-match-you" hidden></div>
     </section>
-    <header class="site-header">
-      <div class="brand"><span class="brand-mark" aria-hidden="true">◉</span><div><h1>Tangai Simulator <span>3D</span></h1><span class="brand-tag">TABLETOP FLICK</span></div></div>
-      <nav aria-label="游戏模式">
-        <button id="practice-mode" type="button" aria-pressed="true" disabled>练习桌</button>
-        <button id="boss-mode" type="button" aria-pressed="false" disabled>魔王模式</button>
-        <button id="room-mode" type="button" aria-pressed="false" disabled>私人房间</button>
-        <button id="fullscreen" type="button" aria-label="进入全屏" title="进入全屏" hidden>⛶</button>
-      </nav>
-    </header>
     <div class="match-hud" aria-label="对局比分与回合">
       <div id="score" class="score" aria-label="比分">
-        <span class="green"><i class="player-dot" aria-hidden="true">●</i> <span id="score-green">0</span></span>
+        <span><i id="score-glyph-0" class="player-dot" aria-hidden="true">●</i> <span id="score-green">0</span></span>
         <span>比</span>
-        <span class="orange"><span id="score-orange">0</span> <i class="player-dot" aria-hidden="true">Ⅱ</i></span>
+        <span><span id="score-orange">0</span> <i id="score-glyph-1" class="player-dot" aria-hidden="true">Ⅱ</i></span>
       </div>
       <p id="turn" class="description"></p>
     </div>
-    <footer>拖拽旋转 · 滚轮缩放 · Tab 俯视 · Shift 细调</footer>`
+    <footer>拖拽旋转 · 滚轮缩放 · Tab 俯视 · Shift 细调</footer>
+    </div>
+    <header class="site-header">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">◉</span><div><h1>Tangai Simulator <span>3D</span></h1><span class="brand-tag">TABLETOP FLICK</span></div></div>
+      <nav aria-label="页面操作">
+        <button id="back-to-lobby" type="button" hidden>返回大厅</button>
+        <button id="fullscreen" type="button" aria-label="进入全屏" title="进入全屏" hidden>⛶</button>
+      </nav>
+    </header>
+`
   const fullscreen = root.querySelector<HTMLButtonElement>('#fullscreen')!
   fullscreen.hidden = !document.fullscreenEnabled
   document.addEventListener('fullscreenchange', () => {

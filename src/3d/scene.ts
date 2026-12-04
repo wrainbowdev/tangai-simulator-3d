@@ -1,6 +1,8 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { BOX_RADIUS, CAP, TABLE, WALL, shotGeometry, walls } from '../../shared/3d/shot'
+import { CAP_COLORS, CAP_ICONS } from '../../shared/3d/profile'
+import type { CapIcon, SeatLook } from '../../shared/3d/profile'
 import type { Pose, ShotResult, Vec3 } from '../../shared/3d/shot'
 
 const tableSightPoints = [
@@ -59,8 +61,9 @@ function studioFloor() {
   return map
 }
 
-function makeCap(color: number, glyph: 'dot' | 'bars' | 'triangle' | 'diamond') {
+function makeCap(look: SeatLook) {
   const group = new T.Group()
+  const color = CAP_COLORS[look.color].shell
   const r = CAP.radius
   const h = CAP.height
   const profile = [
@@ -93,29 +96,47 @@ function makeCap(color: number, glyph: 'dot' | 'bars' | 'triangle' | 'diamond') 
   ring.rotation.x = -Math.PI / 2
   ring.position.y = h / 2 + 0.00015
   group.add(ring)
-  if (glyph === 'bars') {
-    for (const x of [-0.004, 0.004]) {
-      const bar = new T.Mesh(new T.PlaneGeometry(0.0032, 0.018), ink)
-      bar.rotation.x = -Math.PI / 2
+  const symbols = new Map<CapIcon, T.Group>()
+  for (const key of Object.keys(CAP_ICONS) as CapIcon[]) {
+    const symbol = new T.Group()
+    symbol.visible = look.icon === key
+    group.add(symbol)
+    symbols.set(key, symbol)
+    const plane = (width: number, length: number, x: number, angle = 0) => {
+      const bar = new T.Mesh(new T.PlaneGeometry(width, length), ink)
+      bar.rotation.set(-Math.PI / 2, 0, angle)
       bar.position.set(x, ring.position.y, 0)
-      group.add(bar)
+      symbol.add(bar)
     }
-  } else {
-    const vertices = glyph === 'triangle' ? 3 : glyph === 'diamond' ? 4 : 26
-    const dot = new T.Mesh(new T.CircleGeometry(glyph === 'dot' ? 0.006 : 0.009, vertices, Math.PI / 2), ink)
-    dot.rotation.x = -Math.PI / 2
-    dot.position.y = ring.position.y
-    group.add(dot)
+    if (key === 'bars') {
+      for (const x of [-0.004, 0.004]) plane(0.0032, 0.018, x)
+    } else if (key === 'cross') {
+      plane(0.004, 0.020, 0)
+      plane(0.004, 0.020, 0, Math.PI / 2)
+    } else {
+      const sides = key === 'triangle' ? 3 : key === 'dot' ? 26 : 4
+      const dot = new T.Mesh(new T.CircleGeometry(key === 'dot' ? 0.006 : 0.009, sides, key === 'square' ? Math.PI / 4 : Math.PI / 2), ink)
+      dot.rotation.x = -Math.PI / 2
+      dot.position.y = ring.position.y
+      symbol.add(dot)
+    }
   }
-  return group
+  return {
+    group,
+    setLook(next: SeatLook) {
+      plastic.color.setHex(CAP_COLORS[next.color].shell)
+      ribs.material.color.copy(plastic.color).multiplyScalar(0.77)
+      symbols.forEach((symbol, key) => { symbol.visible = key === next.icon })
+    },
+  }
 }
 
 export class GameScene {
   readonly scene = new T.Scene()
   readonly renderer = new T.WebGLRenderer({ antialias: true, alpha: false })
   private readonly caps = [
-    makeCap(0x218b80, 'dot'), makeCap(0xc36d22, 'bars'),
-    makeCap(0x4156b4, 'triangle'), makeCap(0x9e4a94, 'diamond'),
+    makeCap({ name: '', color: 'teal', icon: 'dot' }), makeCap({ name: '', color: 'amber', icon: 'bars' }),
+    makeCap({ name: '', color: 'blue', icon: 'triangle' }), makeCap({ name: '', color: 'violet', icon: 'diamond' }),
   ]
   private readonly box = new T.Group()
   private readonly boxHollow = new T.Mesh(
@@ -223,7 +244,7 @@ export class GameScene {
       a.line.renderOrder = a.cone.renderOrder = index + 2
     }
     this.strike.renderOrder = 4
-    scene.add(this.box, ...this.caps, this.guides, this.history)
+    scene.add(this.box, ...this.caps.map(cap => cap.group), this.guides, this.history)
   }
 
   setBoxHeight(height: number) {
@@ -240,8 +261,12 @@ export class GameScene {
     this.boxHollow.visible = hollow
   }
 
+  setCapLooks(looks: readonly SeatLook[]) {
+    looks.forEach((look, i) => this.caps[i]?.setLook(look))
+  }
+
   showTable(table: readonly Pose[]) {
-    this.caps.forEach((cap, i) => {
+    this.caps.forEach(({ group: cap }, i) => {
       if (!table[i]) { cap.visible = false; return }
       cap.position.copy(table[i].position)
       cap.quaternion.copy(table[i].rotation)

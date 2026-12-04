@@ -6,6 +6,7 @@ test('hotseat Demon starts from a chosen formation and passes to the first warri
   page.on('pageerror', error => errors.push(error.message))
   await page.goto('/')
   await page.getByRole('button', { name: '魔王模式', exact: true }).click()
+  await page.locator('#enter-boss').click()
   await expect(page.locator('#boss-role')).toHaveText('开局布阵')
   await page.locator('#boss-formation').selectOption('box')
   await page.getByRole('button', { name: '确认摆棋' }).click()
