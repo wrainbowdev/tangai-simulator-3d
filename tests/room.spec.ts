@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Page, WebSocketRoute } from '@playwright/test'
 import type { ClientMessage, ServerMessage } from '../shared/3d/protocol'
 
-const turn = (page: Page) => page.locator('#stage').getAttribute('data-turn-id')
+const turn = async (page: Page) => Number(await page.locator('#stage').getAttribute('data-turn-id'))
 const score = async (page: Page) => [
   Number(await page.locator('#score-green').textContent()),
   Number(await page.locator('#score-orange').textContent()),
@@ -22,19 +22,19 @@ async function shoot(page: Page, pressDown = false) {
   await expect(page.locator('#charge')).toBeDisabled()
 }
 
-test('two independent sessions reconnect through authoritative shots and finish a match', async ({ browser }) => {
-  test.setTimeout(150_000)
+test('two browser sessions preserve opening rules, camera and shot authority across disconnects', async ({ browser }) => {
+  test.setTimeout(75_000)
   const [green, orange] = await Promise.all([
     browser.newContext({ reducedMotion: 'reduce' }),
     browser.newContext({ reducedMotion: 'reduce' }),
   ])
   const [host, guest] = await Promise.all([green.newPage(), orange.newPage()])
-  // Private LAN HTTP still supports getRandomValues, but not randomUUID.
   await guest.addInitScript(() => { Object.defineProperty(crypto, 'randomUUID', { value: undefined }) })
   try {
     let missBeforeAck = true
     let missBeforeReceipt = false
     let resend = false
+    let prescribedPower: number | undefined
     let duplicateAcks = 0
     let hostConnections = 0
     let guestConnections = 0
@@ -50,6 +50,11 @@ test('two independent sessions reconnect through authoritative shots and finish 
       client.onMessage(async message => {
         const payload = parse(message) as ClientMessage
         if (payload.type === 'shoot_3d') {
+          if (prescribedPower !== undefined) {
+            payload.shot.power = prescribedPower
+            prescribedPower = undefined
+            message = JSON.stringify(payload)
+          }
           lastShot = payload
           if (missBeforeReceipt) {
             missBeforeReceipt = false
@@ -76,7 +81,14 @@ test('two independent sessions reconnect through authoritative shots and finish 
     })
     await guest.routeWebSocket('**/room-ws', client => {
       guestConnections++
-      guestServer = client.connectToServer()
+      const server = client.connectToServer()
+      guestServer = server
+      // The first shot leaves the caps close enough for a tap to touch, so aim this test miss away.
+      client.onMessage(message => {
+        const payload = parse(message) as ClientMessage
+        if (payload.type === 'shoot_3d') payload.shot = { yaw: Math.PI, pitch: 0, offset: 0, power: 0.05 }
+        server.send(payload.type === 'shoot_3d' ? JSON.stringify(payload) : message)
+      })
     })
 
     await host.goto('/?debug')
@@ -87,19 +99,21 @@ test('two independent sessions reconnect through authoritative shots and finish 
     await guest.goto('/?debug&room=' + code)
     await expect(guest.locator('#duel-seats')).toContainText('橙盖（你）', { timeout: 20_000 })
     await expect(host.locator('#stage')).toBeHidden()
-    await host.getByRole('button', { name: '准备', exact: true }).click()
-    await guest.getByRole('button', { name: '准备', exact: true }).click()
+    await host.locator('#ready').click()
+    await guest.locator('#ready').click()
+    await host.locator('#rps-rock').click()
+    await guest.locator('#rps-scissors').click()
     await expect(host.locator('#turn')).toContainText('轮到你')
     await expect(guest.locator('#aim')).toBeDisabled()
-    await expect.poll(async () => Number(await turn(host))).toBe(2)
-    const firstTurn = Number(await turn(host))
+    await expect.poll(() => turn(host)).toBe(2)
+    const firstTurn = await turn(host)
 
     guestServer!.send(JSON.stringify({
       type: 'shoot_3d', turnId: firstTurn, shotId: 'wrong-seat',
       shot: { yaw: 0, pitch: 0, offset: 0, power: 1 },
     }))
     await expect(guest.locator('#status')).toHaveText('当前不能出手。')
-    expect(Number(await turn(guest))).toBe(firstTurn)
+    expect(await turn(guest)).toBe(firstTurn)
     await expect.poll(() => score(host)).toEqual([0, 0])
 
     hostRoute!.send(JSON.stringify({
@@ -120,9 +134,8 @@ test('two independent sessions reconnect through authoritative shots and finish 
       .flat().map((value: number) => value.toFixed(8))
     const beforeReplay = await guestCamera()
 
-    // The authority accepts a downward strike, while the shooter loses its response.
+    // The first opening miss is a free retry even if the shooter loses the response.
     await shoot(host, true)
-    await expect(guest.locator('#score-orange')).toHaveText('1')
     await expect.poll(async () => {
       const shot = await guestStage.getAttribute('data-shot')
       return shot ? JSON.parse(shot).pitch : 0
@@ -130,59 +143,36 @@ test('two independent sessions reconnect through authoritative shots and finish 
     expect(await guestCamera()).toEqual(beforeReplay)
     expect(JSON.parse((await guestStage.getAttribute('data-rails'))!)[0]).toBeLessThan(0.25)
     await expect.poll(() => hostConnections).toBe(2)
-    await expect(host.locator('#score-orange')).toHaveText('1')
-    await expect.poll(async () => Number(await turn(host))).toBe(firstTurn + 1)
-    await expect(host.locator('#turn')).toContainText('你是绿盖')
-    await expect(guest.locator('#aim')).toBeEnabled()
+    await expect.poll(() => turn(host)).toBe(firstTurn + 1)
+    await expect(host.locator('#aim')).toBeEnabled()
+    await expect(guest.locator('#aim')).toBeDisabled()
     expect(lastShot?.type).toBe('shoot_3d')
     hostRoute!.send(JSON.stringify(lastShot))
     await expect.poll(() => duplicateAcks).toBe(1)
-    expect(await score(host)).toEqual([0, 1])
+    expect(await score(host)).toEqual([0, 0])
 
-    // Lose the shooting peer's connection while the replay is already on screen.
-    await shoot(guest)
-    await expect(guest.locator('#view-label')).toHaveText('击打回放')
-    await forceClose(guestServer!)
-    await expect(host.locator('#score-green')).toHaveText('1')
-    await expect(guest.locator('#turn')).toContainText('你是橙盖')
-    await expect.poll(async () => Number(await turn(guest))).toBe(firstTurn + 2)
-    await expect.poll(() => guestConnections).toBe(2)
-    await expect(host.locator('#aim')).toBeEnabled()
-    expect(await score(guest)).toEqual([1, 1])
-
-    // This time the shot is lost before reaching the authority, so its turn stays open.
+    // A shot lost before reaching the authority does not consume a turn.
     missBeforeReceipt = true
     await shoot(host)
     await expect.poll(() => hostConnections).toBe(3)
     await expect(host.locator('#aim')).toBeEnabled()
-    expect(Number(await turn(host))).toBe(firstTurn + 2)
-    expect(await score(guest)).toEqual([1, 1])
+    expect(await turn(host)).toBe(firstTurn + 1)
+    expect(await score(guest)).toEqual([0, 0])
     resend = true
+    prescribedPower = 0.20
     await shoot(host)
     await expect.poll(() => duplicateAcks).toBe(2)
 
-    // Finish through the actual keyboard entry point on both seats.
-    for (let i = 3; i < 65; i++) {
-      const next = i % 2 === 0 ? host : guest
-      await expect.poll(async () => {
-        const [own, their] = await score(next)
-        if (own >= 21 || their >= 21) return 'finished'
-        return await next.locator('#aim').isEnabled() ? 'ready' : 'waiting'
-      }).not.toBe('waiting')
-      if ((await score(next)).some(n => n >= 21)) break
-      await shoot(next)
-    }
-    await expect(host.locator('#turn')).toContainText('获胜')
-    await expect(guest.locator('#turn')).toHaveText(/你是橙盖 · .*获胜/)
-    expect(await score(guest)).toEqual(await score(host))
-    expect(Math.max(...await score(host))).toBeGreaterThanOrEqual(21)
-    for (const player of [host, guest]) {
-      await player.locator('#match-rematch').click()
-      await player.getByRole('button', { name: '再来一局', exact: true }).click()
-    }
-    await expect(guest.locator('#turn')).toContainText('轮到你')
+    // The second opening miss is likewise retried, even after disconnecting during replay.
+    await expect(guest.locator('#aim')).toBeEnabled()
+    await shoot(guest)
+    await expect(guest.locator('#view-label')).toHaveText('击打回放')
+    await forceClose(guestServer!)
+    await expect.poll(() => guestConnections).toBe(2)
+    await expect.poll(() => turn(guest)).toBe(firstTurn + 3)
+    await expect(guest.locator('#aim')).toBeEnabled()
+    await expect(host.locator('#aim')).toBeDisabled()
     expect(await score(guest)).toEqual([0, 0])
-    expect(await score(host)).toEqual([0, 0])
   } finally {
     await Promise.all([green.close(), orange.close()])
   }

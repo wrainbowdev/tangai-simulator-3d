@@ -4,7 +4,8 @@ import { randomBytes, randomInt } from 'node:crypto'
 import type { RoomSocket } from './room-socket'
 import { solveShot } from '../shared/3d/physics'
 import type { ReplayRecord, RoomSnapshot, ServerMessage } from '../shared/3d/protocol'
-import { newMatch, scoreShot } from '../shared/3d/rules'
+import { decideFoul, forfeitResnooker, newMatch, rpsWinner, scoreShot, startNextRound, validBestOf, validRpsChoice } from '../shared/3d/rules'
+import type { RpsChoice } from '../shared/3d/rules'
 import { matchBoard, validShot } from '../shared/3d/shot'
 import type { Player } from '../shared/3d/shot'
 
@@ -15,7 +16,7 @@ type Occupant = { token: string; profile: PlayerProfile; socket?: RoomSocket; ex
 type Room = {
   state: RoomSnapshot
   seats: [Occupant | null, Occupant | null]
-  first: Player
+  choices: [RpsChoice | null, RpsChoice | null]
   replay?: ReplayRecord
   receipts: [Map<string, number>, Map<string, number>]
 }
@@ -46,10 +47,22 @@ export function duelRoomServer() {
   function startWhenReady(room: Room) {
     const state = room.state
     if (!state.ready.every(Boolean) || !state.connected.every(Boolean)) return
-    if (state.phase === 'finished') room.first = room.first === 0 ? 1 : 0
-    state.phase = 'playing'
-    state.match = newMatch(state.match.turnId + 1, room.first)
+    if (state.phase === 'playing') {
+      const nextRound = startNextRound(state.match)
+      if (!nextRound) return
+      state.match = nextRound
+    } else if (state.phase === 'finished' && state.match.winner !== null) {
+      // A rematch in the same room follows the winner; a new room uses RPS.
+      state.match = newMatch(state.match.turnId + 1, state.match.winner, state.match.bestOf)
+      state.phase = 'playing'
+      state.rps = null
+    } else if (state.phase === 'lobby') {
+      state.phase = 'rps'
+      state.rps = { round: 1, submitted: [false, false], lastResult: null }
+      room.choices = [null, null]
+    } else return
     state.ready = [false, false]
+    state.aiming = null
     state.accepted = [null, null]
     state.nextAt = 0
     room.replay = undefined
@@ -91,7 +104,7 @@ export function duelRoomServer() {
       room.state.present[seat] = false
       if (room.state.profiles) room.state.profiles[seat] = null
       room.state.ready[seat] = false
-      if (room.state.phase === 'playing') room.state.phase = 'abandoned'
+      if (room.state.phase === 'playing' || room.state.phase === 'rps') room.state.phase = 'abandoned'
       room.state.version++
       if (!room.seats.some(Boolean)) rooms.delete(room.state.code)
       else snapshot(room)
@@ -124,9 +137,9 @@ export function duelRoomServer() {
         } while (rooms.has(code))
         const room: Room = {
           state: { code, version: 0, ready: [false, false], present: [false, false],
-            connected: [false, false], phase: 'lobby', match: newMatch(), aiming: null,
+            connected: [false, false], phase: 'lobby', rps: null, match: newMatch(), aiming: null,
             accepted: [null, null], nextAt: 0 },
-          seats: [null, null], first: 0, receipts: [new Map(), new Map()],
+          seats: [null, null], choices: [null, null], receipts: [new Map(), new Map()],
         }
         rooms.set(code, room)
         setSeat(room, 0, socket, { token: randomBytes(24).toString('hex'), profile: readProfile(m.profile) })
@@ -167,7 +180,8 @@ export function duelRoomServer() {
       }
 
       if (m.type === 'ready_3d') {
-        if (state.phase === 'playing' || state.phase === 'abandoned' || now < state.nextAt) return
+        if ((state.phase !== 'lobby' && state.phase !== 'finished' &&
+             !(state.phase === 'playing' && state.match.roundWinner !== null)) || now < state.nextAt) return
         state.ready[seat] = !state.ready[seat]
         startWhenReady(room)
         state.version++
@@ -175,8 +189,54 @@ export function duelRoomServer() {
         return
       }
 
-      const canPlay = state.phase === 'playing' && state.connected.every(Boolean) &&
-        state.match.turn === seat && state.match.turnId === m.turnId && now >= state.nextAt
+      if (m.type === 'best_of_3d') {
+        if (seat !== 0 || !validBestOf(m.bestOf) || m.bestOf === state.match.bestOf ||
+            (state.phase !== 'lobby' && state.phase !== 'finished') || now < state.nextAt) return
+        state.match = { ...state.match, bestOf: m.bestOf, targetWins: Math.floor(m.bestOf / 2) + 1 }
+        state.ready = [false, false]
+        state.version++
+        snapshot(room)
+        return
+      }
+
+      if (m.type === 'rps_3d') {
+        if (state.phase !== 'rps' || !state.rps || !state.connected.every(Boolean) ||
+            state.rps.submitted[seat] || !validRpsChoice(m.choice)) return
+        room.choices[seat] = m.choice
+        state.rps.submitted[seat] = true
+        const [a, b] = room.choices
+        if (a !== null && b !== null) {
+          const winner = rpsWinner(a, b)
+          state.rps.lastResult = { choices: [a, b], winner }
+          if (winner === null) {
+            state.rps.round++
+            state.rps.submitted = [false, false]
+            room.choices = [null, null]
+          } else {
+            state.phase = 'playing'
+            state.match = newMatch(state.match.turnId + 1, winner, state.match.bestOf)
+          }
+        }
+        state.version++
+        snapshot(room)
+        return
+      }
+
+      const actionWindow = state.phase === 'playing' && state.connected.every(Boolean) &&
+        state.match.roundWinner === null && state.match.turnId === m.turnId && now >= state.nextAt
+      if (m.type === 'foul_decision_3d' || m.type === 'forfeit_resnooker_3d') {
+        if (!actionWindow) return
+        const match = m.type === 'forfeit_resnooker_3d' ? forfeitResnooker(state.match, seat) :
+          m.decision === 'keep' || m.decision === 'reset' ? decideFoul(state.match, seat, m.decision) : undefined
+        if (!match) return
+        state.match = match
+        if (match.winner !== null) state.phase = 'finished'
+        state.aiming = null
+        state.version++
+        snapshot(room)
+        return
+      }
+      const canPlay = actionWindow && !state.match.pendingFoul && state.match.turn === seat
 
       if (m.type === 'aim_3d') {
         if (!canPlay || typeof m.active !== 'boolean') return

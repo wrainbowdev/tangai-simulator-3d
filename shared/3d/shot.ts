@@ -34,10 +34,19 @@ export function pose(x: number, z: number): Pose {
   }
 }
 
-export const matchBoard: Board = {
-  boxHeight: 0.048,
-  initial: [pose(0.17, 0.17), pose(-0.17, -0.17)],
+/** Same 80 × 60 cm board coordinates as the 2D game, measured from its back-left corner. */
+export function duelFormation(roundNumber = 1, rackNumber = 1): TableState {
+  const angle = (seat: Player) => ((seat + roundNumber + rackNumber) * 0.9) % (2 * Math.PI)
+  const cap = (seat: Player): Pose => {
+    const slot = (seat + roundNumber + rackNumber) % 2
+    const a = -angle(seat) / 2 // clockwise on the table when seen from above
+    const p = pose(slot === 0 ? -0.2 : 0.2, 0.12)
+    return { ...p, rotation: { x: 0, y: Math.sin(a), z: 0, w: Math.cos(a) } }
+  }
+  return [cap(0), cap(1)]
 }
+
+export const matchBoard: Board = { boxHeight: 0.048, initial: duelFormation() }
 
 // Vertical support of the solid cylinder at the pose used by Rapier.
 export function capBottomClearance(position: Vec3, rotation: Rotation) {

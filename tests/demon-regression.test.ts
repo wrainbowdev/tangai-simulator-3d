@@ -116,3 +116,12 @@ test('魔王：四种模板均合法，孤立、重叠或离开开放桌沿的�
   assert.equal(placeDemonStart(newDemon(), [-0.096, -0.032, 0.032, 0.34]), undefined)
   assert.equal(placeDemonStart(newDemon(), [-0.096, -0.032, 0.032, 0.096], [0.12, 0.12, 0.12, 0.12]), undefined)
 })
+
+test('魔王：底线阵形沿用 2D 摆位和魔王/勇士顺序', () => {
+  const centimetres = (preset: Parameters<typeof demonFormation>[0]) => demonFormation(preset)
+    .map(({ position }) => [Number((40 + position.x * 100).toFixed(2)), Number((30 + position.z * 100).toFixed(2))])
+  assert.deepEqual(centimetres('line'), [[30.28, 56.45], [36.76, 56.45], [43.24, 56.45], [49.72, 56.45]])
+  assert.deepEqual(centimetres('triangle'), [[40, 49.97], [33.52, 56.45], [40, 56.45], [46.48, 56.45]])
+  assert.deepEqual(centimetres('diamond'), [[40, 45.23], [36.76, 50.84], [43.24, 50.84], [40, 56.45]])
+  assert.deepEqual(centimetres('box'), [[36.76, 49.97], [43.24, 49.97], [36.76, 56.45], [43.24, 56.45]])
+})
